@@ -1,0 +1,14 @@
+# LOCAL DEVELOPMENT ONLY, never production. Adds to docker-compose.clerc.yml:
+#   - 127.0.0.1:8642 published on the host loopback (nothing else, never 0.0.0.0);
+#   - the MCP endpoint of the Clerc demo server running on the host.
+# docker compose -f docker-compose.clerc.yml -f docker-compose.clerc.dev.yml \
+#   --env-file .env.clerc up -d
+services:
+  hermes:
+    ports:
+      - "127.0.0.1:8642:8642"
+    environment:
+      CLERC_MCP_URL: http://host.docker.internal:8787/mcp
+    # Resolves to the host on Docker Engine and on Colima (host-gateway = the host as seen from the VM).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
