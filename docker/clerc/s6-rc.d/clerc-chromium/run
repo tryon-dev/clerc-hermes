@@ -13,4 +13,4 @@ exec s6-setuidgid hermes "$(cat /etc/hermes/chromium-executable-path)" \
     --user-data-dir="$profile" --incognito --no-first-run --no-default-browser-check \
     --password-store=basic --disable-sync --disable-extensions --disable-background-networking \
     --disable-features=PasswordManagerOnboarding,AutofillServerCommunication,Translate \
-    --disable-popup-blocking=false about:blank
+    about:blank

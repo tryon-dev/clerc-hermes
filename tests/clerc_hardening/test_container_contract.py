@@ -52,3 +52,8 @@ def test_the_image_layer_bakes_hardened_mode_and_loopback_chromium():
     assert "HERMES_DASHBOARD=0" in dockerfile
     run = (REPO / "docker/clerc/s6-rc.d/clerc-chromium/run").read_text()
     assert "--remote-debugging-address=127.0.0.1" in run and "--incognito" in run
+
+
+def test_chromium_keeps_its_popup_blocker():
+    run = (REPO / "docker/clerc/s6-rc.d/clerc-chromium/run").read_text()
+    assert "popup-blocking" not in run  # the flag tests presence, not value: even =false turns the blocker off
