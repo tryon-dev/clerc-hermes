@@ -83,6 +83,8 @@ def _finish_reason(completed, is_partial, is_failed, err_msg, agent_error=None, 
     # / custom codes. See issue #22496.
     if is_partial and err_msg and "truncat" in err_msg.lower():
         return "length"
+    if str(err_msg or "").startswith("content_policy_blocked"):
+        return "content_filter"  # the provider's safety filter refused the turn (OpenAI's own value)
     if agent_error is not None or is_failed or (not completed and err_msg):
         return "error"
     # "cancelled" means the user interrupted; a budget-capped turn stopped short of the task instead,
@@ -149,7 +151,8 @@ def _response_status(result):
 def _hermes_extras(completed, is_partial, is_failed, err_msg, finish_reason: str, *,
                    budget_exhausted: bool = False) -> dict[str, Any]:
     error_code = ("iteration_budget_exhausted" if budget_exhausted and finish_reason == "length"
-                  else "output_truncated" if finish_reason == "length" else "agent_error")
+                  else "output_truncated" if finish_reason == "length"
+                  else "content_policy_blocked" if finish_reason == "content_filter" else "agent_error")
     return {"completed": completed, "partial": is_partial, "failed": is_failed, "error": err_msg,
             "error_code": error_code}
 

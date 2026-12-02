@@ -110,8 +110,19 @@ def _plan_refused_retention(holder: StoreHolder, session_id: str, boundary_row_i
     try:
         plan = plan_user_turn_rewind(holder, session_id, -1)
     except RewindTargetUnavailableError:
-        return None
+        return _newest_machinery_user_row(holder, session_id)
     return plan.target_row_id, plan.scaffold is not None, plan.expected_active_ids
+
+
+def _newest_machinery_user_row(holder: StoreHolder, session_id: str):
+    """The refused turn of a session whose user rows are all typed (``internal_notification``): the API server
+    admits its turns as internal events, so none counts as user-originated and the rewind above finds no turn. Left
+    in the transcript, the refused message is replayed with every later one and the filter refuses them all."""
+    with holder._read_ctx() as conn:
+        row = conn.execute(
+            "SELECT id FROM messages WHERE session_id = ? AND role = 'user' AND active = 1 "
+            "ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
+    return None if row is None else (row["id"], False, get_active_message_ids(holder, session_id))
 
 
 def rewind_user_turn(
