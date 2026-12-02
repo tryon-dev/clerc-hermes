@@ -5,4 +5,4 @@
 # is stdlib-only and read-only code under /opt/hermes; -I keeps the working directory and PYTHONPATH out of it.
 exec env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
     /command/s6-setuidgid egress /usr/local/bin/python3 -I /opt/hermes/clerc_hardening/egress_proxy.py --port 3128 \
-    --audit /opt/data/clerc-egress-audit/refusals.jsonl
+    --audit /var/lib/clerc-egress-audit/refusals.jsonl

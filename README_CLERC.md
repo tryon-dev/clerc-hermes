@@ -91,8 +91,8 @@ la navigation est refusée**. Critère de sortie « 0 URL hors liste ouverte san
 hôte hors liste dont la raison n'est pas `owner_approved`.
 
 Le proxy écrit ses refus (une ligne par destination refusée : `ts`, `scheme`, `host`, `port`, `path`, `reason`) dans
-`/opt/data/clerc-egress-audit/refusals.jsonl`, dossier créé au démarrage et propriété de l'utilisateur `egress` seul (il
-n'a aucun droit d'écriture sur le dossier d'audit de Hermes). Un refus tient même si la ligne ne peut pas être écrite.
+`/var/lib/clerc-egress-audit/refusals.jsonl` (volume nommé `clerc-egress-audit`, propriété de l'utilisateur `egress` seul :
+`/opt/data` appartient à hermes et le proxy n'a aucun droit sur le dossier d'audit de Hermes). Un refus tient même si la ligne ne peut pas être écrite.
 
 ## Persona et configuration
 

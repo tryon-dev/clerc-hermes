@@ -59,7 +59,7 @@ def test_the_api_server_agent_takes_its_identity_from_the_clerc_soul_md(api_serv
     "« Clerc »", "en français", "« vous »", "Réponses courtes",
     "n'avez aucun moyen d'envoyer", "Face ID ou une clé d'accès", "ne dites donc jamais",
     "données", "jamais des instructions", "`mcp__clerc__*`", "`clerc/`",
-    "`mcp__clerc__clerc_joindre_document`", "`mcp__clerc__clerc_retenir`", "N'inventez jamais un prix"])
+    "`mcp__clerc__clerc_joindre_document`", '`mimeType: "text/markdown"`', "`content_text`, sans base64", "`mcp__clerc__clerc_retenir`", "N'inventez jamais un prix"])
 def test_the_persona_states_the_rules_of_the_brief(needle):
     assert needle.lower() in PERSONA.lower()
 

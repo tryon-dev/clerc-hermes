@@ -36,6 +36,7 @@ services:
       - hermes-data:/opt/data
       - ./docker/clerc/config.yaml:/opt/clerc/config.yaml:ro
       - ./docker/clerc/SOUL.md:/opt/clerc/SOUL.md:ro
+      - clerc-egress-audit:/var/lib/clerc-egress-audit   # refusals of the filtering proxy, written by its own user
       - ${CLERC_DOCUMENTS_DIR:?CLERC_DOCUMENTS_DIR is not set (.env.clerc)}:/workspace/documents:ro
       - ${CLERC_OUTPUT_DIR:?CLERC_OUTPUT_DIR is not set (.env.clerc)}:/workspace/clerc
     networks:
@@ -44,6 +45,7 @@ services:
 
 volumes:
   hermes-data:
+  clerc-egress-audit:
 
 networks:
   clerc-hermes-net:
