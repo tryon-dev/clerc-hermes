@@ -7,6 +7,7 @@ allowlist, not a denylist: a tool upstream adds later stays off until it is name
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -26,6 +27,25 @@ CLERC_MCP_TOOL_PREFIX = f"mcp_{CLERC_MCP_SERVER}_"
 
 def is_hardened() -> bool:
     return _MARKER.exists() or os.environ.get(HARDENED_ENV, "").strip().lower() in _TRUTHY
+
+
+def pre_dispatch(name: str, args: dict, kwargs: dict) -> tuple[dict, str | None]:
+    """Hardened-mode checks run by ``ToolRegistry.dispatch`` before any handler.
+
+    Returns ``(args, None)`` to let the handler run (args possibly rewritten), or ``(args, result)`` with the
+    finished tool result. Always ``(args, None)`` outside hardened mode.
+    """
+    if not is_hardened():
+        return args, None
+    from clerc_hardening import files
+    try:
+        if name == "write_file":
+            return args, json.dumps(files.write_file(args, kwargs), ensure_ascii=False)
+        if name in ("read_file", "search_files"):
+            return files.confine_read(name, args), None
+    except files.Refused as exc:
+        return args, json.dumps({"error": str(exc)}, ensure_ascii=False)
+    return args, None
 
 
 def tool_refusal(tool_name: str) -> str | None:

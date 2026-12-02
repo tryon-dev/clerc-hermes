@@ -1023,6 +1023,9 @@ class ToolRegistry:
             return tool_error(refusal)
         if refusal := clerc_policy.tool_refusal(name):  # hardened mode: allowlist, even for a tool registered by other means
             return tool_error(refusal)
+        args, early = clerc_policy.pre_dispatch(name, args, kwargs)
+        if early is not None:
+            return early
         entry = self.get_entry(name, scope=scope)
         if not entry:
             return tool_error(f"Unknown tool: {name}")
