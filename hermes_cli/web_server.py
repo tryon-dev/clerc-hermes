@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import secrets
+from clerc_hardening import gateway as clerc_gateway
 import subprocess
 import sys
 import sysconfig
@@ -1447,6 +1448,7 @@ def _run_serve(serve, config, host: str, port: int, *, headless: Optional[bool] 
 
 def start_server(*args, **kwargs):
     """Run the dashboard/serve backend; no lazy install may prompt on an inherited TTY (#125607)."""
+    clerc_gateway.refuse_dashboard()
     from pm.extras import suppress_interactive_install_prompts
     with suppress_interactive_install_prompts():
         return _start_server_runtime(*args, **kwargs)

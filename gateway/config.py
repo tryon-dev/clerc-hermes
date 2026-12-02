@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from typing import Dict, List, Optional, Any, Callable
 from enum import Enum
 
+from clerc_hardening import gateway as clerc_gateway
 from hermes_cli.config import get_hermes_home
 from agent.secret_scope import current_secret_scope, get_secret as _get_secret
 from gateway.shutdown_watchdog import (
@@ -950,6 +951,7 @@ def load_gateway_config(*, strict: bool = False) -> GatewayConfig:
     # reads the bridged env, so a load that fails after the YAML overlay must not leave its writes.
     with yaml_env_transaction():
         config = _load_gateway_config_layers(_home, gw_data, strict)
+    clerc_gateway.enforce(config)
     for platform_config in config.platforms.values():
         platform_config.loaded_version = version
     config.loaded_from_home = True
