@@ -18,6 +18,10 @@ def workspace(tmp_path, monkeypatch):
     (root / "documents" / "model.txt").write_text("contrat type")
     outside = tmp_path / "outside.txt"
     outside.write_text("secret")
+    sandbox = tmp_path / "cwd"
+    sandbox.mkdir()
+    monkeypatch.chdir(sandbox)  # a run without the patch must not write relative to the checkout
+    monkeypatch.setenv("HOME", str(sandbox))
     monkeypatch.setenv(policy.HARDENED_ENV, "1")
     monkeypatch.setenv(files.ROOT_ENV, str(root))
     monkeypatch.setenv(files.AUDIT_ENV, str(tmp_path / "audit" / "writes.jsonl"))
