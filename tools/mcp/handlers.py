@@ -12,6 +12,7 @@ from functools import partial
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from clerc_hardening import run_binding as clerc_run
 from hermes_platform import declaration
 from tools.registry import invalidate_check_fn_cache, tool_error
 from utils.text import strip_unicode_tags, strip_unicode_tags_deep
@@ -1011,6 +1012,7 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
         image_paths: list[str] = []  # the LAST attempt's cached images (a recoverer may retry _call)
         # Read on the agent's thread: the coroutine below runs on the MCP loop, outside this context.
         report = current_tool_progress()
+        clerc_run_token = clerc_run.current()  # the Clerc run of THIS turn: the MCP loop's task has its own context
 
         async def _on_progress(progress, total, message):
             if report is not None:
@@ -1025,6 +1027,7 @@ def _make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *,
 
         async def _call(still_cleared: bool):
             _TOOL_CALL_STATUSES.set(statuses)  # local to this attempt's task; its POSTs inherit it
+            clerc_run.rebind(clerc_run_token)  # same for X-Clerc-Run, stamped per request by the transport hook
             async with _tool_call_scope(server, parallel, turn_callbacks), _track_inflight_rpc(
                     server, server_name, op, retry_safe=read_only):
                 if still_cleared and _core._tool_read_only_hints.get(hint_key, {}).get(tool_name) is not True:
@@ -1080,8 +1083,10 @@ def _make_utility_handler(op: str, log_label: str, rpc, render, required: Option
                 return tool_error(f"MCP server '{server_name}' is not connected")
             if required and not args.get(required):
                 return tool_error(f"Missing required parameter '{required}'")
+            clerc_run_token = clerc_run.current()
 
             async def _call():
+                clerc_run.rebind(clerc_run_token)
                 async with server._rpc_lock:
                     _check_call_admission(server)
                     result = await rpc(server.session, args, server_name)
