@@ -19,10 +19,12 @@ n'existe pas : l'image le crée, ni `config.yaml` ni une option de ligne de comm
 | Autres plateformes de messagerie | Seule `api_server` reste active ; sans `API_SERVER_KEY` (16 caractères au moins) la passerelle refuse de charger. |
 | Tableau de bord web | `start_server` s'arrête ; le service s6 n'est pas lancé (`HERMES_DASHBOARD=0`). |
 
-## Patches (fichiers de l'amont modifiés : 9)
+## Patches (fichiers de l'amont modifiés : 12)
 
 `tools/registry.py` (liste blanche, `pre_dispatch`), `approval/gate.py`, `approval/context.py`,
-`tools/mcp/config.py`, `gateway/config.py`, `hermes_cli/web_server.py`, `pyproject.toml` (inclut le paquet).
+`tools/mcp/config.py`, `tools/mcp/server_run.py` (le serveur `clerc` n'est jamais garé), `gateway/config.py`,
+`gateway/platforms/api_server_openai_routes.py` (`content_filter`), `persistence/sqlite/conversation/_store/rewind.py`
+(retenue d'un tour refusé), `hermes_cli/web_server.py`, `pyproject.toml` (inclut le paquet).
 Le reste est ajouté : `clerc_hardening/`, `tests/clerc_hardening/`, `Dockerfile.clerc`, `docker-compose.clerc.yml`,
 `docker/clerc/`, `scripts/clerc/build.sh`, `.env.clerc.example`.
 
@@ -144,6 +146,20 @@ Sans clé : `401 {"error": {"code": "gateway_auth_failed"}}`. `GET /health` ne d
   (`approval.request` puis `POST /v1/runs/{id}/approval`) peut la demander ; en non streamé la navigation est refusée.
 - **Streaming** : SSE standard `chat.completion.chunk` plus l'évènement `hermes.tool.progress`. Non requis pour le
   courrier ; utile pour afficher la progression dans le chat.
+
+## Clerc arrêté ou redéployé : les outils reviennent seuls
+
+En mode durci, le serveur MCP `clerc` n'est jamais garé : Clerc absent au démarrage de Hermes, redémarré ou redéployé,
+la connexion est retentée toutes les 30 s au plus (`clerc_hardening.mcp.PARK_RETRY_SECONDS`), jeton refusé compris, et
+les outils `mcp__clerc__*` sont de nouveau proposés au modèle au tour suivant. Tant que Clerc est absent, ils ne le sont pas.
+
+## Tour refusé par le filtre du fournisseur
+
+Réponse HTTP 200 : `choices[0].finish_reason` = `"content_filter"`, `hermes.failed` = `true`, `hermes.error_code` =
+`"content_policy_blocked"`, `hermes.error` commence par `content_policy_blocked` (aussi dans l'en-tête `X-Hermes-Error`),
+`message.content` = le texte d'excuse de Hermes. Le message refusé est retiré du contexte du modèle : le tour suivant sur la
+même `X-Hermes-Session-Id` repart propre (`tests/clerc_hardening/test_refusal_session.py`). Le filtre juge le fil entier :
+reformuler suffit, rien à purger côté Clerc.
 
 ## Lien run / requêtes MCP : `X-Clerc-Run`
 
