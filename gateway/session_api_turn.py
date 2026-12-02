@@ -452,6 +452,7 @@ def observe_api_controls(admitted, sink):
         params = frame['params']
         if params.get('admission_id') == row['admission_id'] and params.get('type') in _CONTROL_EVENTS:
             sink(params['type'], params.get('payload') or {})
+    observer.controls_admission = row['admission_id']  # clerc_hardening.approval_channel reads it
     with events.lock:
         events.observers.add(observer)
         current = admission_row(authority_persistence(authority).admissions.get(admission_id=row['admission_id'])) or row

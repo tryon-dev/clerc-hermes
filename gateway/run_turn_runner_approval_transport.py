@@ -44,4 +44,9 @@ def approval_transport(turn):
     platform = getattr(getattr(ctx.source, "platform", None), "value", "")
     if str(platform or "") not in NON_MESSAGING_SESSION_SURFACES and not local_viewer_turn(turn):
         notify.background_notify = background_notify
+    if platform == "api_server" and turn._approval_owner is not None:
+        # The adapter cannot send(): the owner can answer only through a stream or /v1/runs attached to this turn.
+        from clerc_hardening import approval_channel
+        authority, session_id, _ = turn._approval_owner
+        notify.owner_can_answer = lambda: approval_channel.stream_attached(authority, session_id)
     return notify

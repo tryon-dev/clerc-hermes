@@ -99,15 +99,23 @@ def _endpoint_refusal() -> str | None:
 def _owner_can_answer() -> bool:
     from approval import gate
     _, is_cli, is_gateway, is_ask = gate._presence(None)
-    return is_cli or is_gateway or (is_ask and gate._gateway_notify_cb(gate.get_current_session_key()) is not None)
+    if is_cli or is_gateway:
+        return True
+    notify = gate._gateway_notify_cb(gate.get_current_session_key()) if is_ask else None
+    # A turn-runner notifier on the API surface says whether a stream is attached; any other notifier (a /v1/runs
+    # bridge, a streamed turn off the session authority) is itself the channel.
+    probe = getattr(notify, "owner_can_answer", None)
+    return notify is not None and (probe() if callable(probe) else True)
+
+
+def _no_channel_message(host: str) -> str:
+    return (f"Blocked: this session has read mail content, so opening '{host}' (outside the allowlist) "
+            "needs the owner's approval, and no approval channel is attached to this request. "
+            "Use a streaming request or ask the owner to approve it, or use an allowlisted site.")
 
 
 def _ask_owner(host: str) -> str | None:
-    """``None`` when the owner approves *host*, else the message for the model."""
-    if not _owner_can_answer():
-        return (f"Blocked: this session has read mail content, so opening '{host}' (outside the allowlist) "
-                "needs the owner's approval, and no approval channel is attached to this request. "
-                "Use a streaming request or ask the owner to approve it, or use an allowlisted site.")
+    """``None`` when the owner approves *host*, else the message for the model. Only called with a channel."""
     from approval import gate
     result = gate.request_tool_approval(
         "browser_cdp", f"Open {host}, outside the Clerc browser allowlist, after reading mail content",
@@ -163,7 +171,7 @@ def _navigate(method: str, url: str, tainted: bool, sessions: list[str]) -> str 
     if host_allowlisted(host):
         return log("allowed", "allowlisted")
     if not _owner_can_answer():
-        return log("denied", "off_allowlist_no_approval_channel") or _ask_owner(host)
+        return log("denied", "off_allowlist_no_approval_channel") or _no_channel_message(host)
     if failure := log("approval_requested", "off_allowlist"):
         return failure
     refusal = _ask_owner(host)

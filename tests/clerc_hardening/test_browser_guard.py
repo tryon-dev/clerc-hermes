@@ -218,3 +218,32 @@ def test_no_audit_line_no_navigation(monkeypatch, tmp_path):
     (tmp_path / "audit").mkdir()
     (tmp_path / "audit" / "navigation.jsonl").symlink_to(tmp_path / "elsewhere")  # O_NOFOLLOW refuses the link
     assert "audit line could not be written" in cdp("Page.navigate", url="https://example.com/")["error"]
+
+
+@pytest.fixture
+def api_turn(monkeypatch):
+    """An api_server turn the way the gateway sets it up: ask flag on, platform bound, a notifier under the key."""
+    monkeypatch.setenv("HERMES_EXEC_ASK", "1")
+    monkeypatch.setenv("HERMES_SESSION_PLATFORM", "api_server")
+    from approval.context import reset_current_session_key, set_current_session_key
+    token = set_current_session_key("api-key")
+    yield lambda notify: gate.register_gateway_notify("api-key", notify)
+    gate.unregister_gateway_notify("api-key")
+    reset_current_session_key(token)
+
+
+def test_without_a_notifier_the_owner_cannot_answer(api_turn):
+    assert browser._owner_can_answer() is False
+
+
+def test_a_run_or_stream_bridge_notifier_is_a_channel(api_turn):
+    api_turn(lambda data: None)
+    assert browser._owner_can_answer() is True
+
+
+@pytest.mark.parametrize("attached", [True, False])
+def test_a_turn_runner_notifier_is_a_channel_only_with_a_stream_attached(api_turn, attached):
+    notify = lambda data: None  # noqa: E731
+    notify.owner_can_answer = lambda: attached
+    api_turn(notify)
+    assert browser._owner_can_answer() is attached
