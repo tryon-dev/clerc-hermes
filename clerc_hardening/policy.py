@@ -37,7 +37,11 @@ def pre_dispatch(name: str, args: dict, kwargs: dict) -> tuple[dict, str | None]
     """
     if not is_hardened():
         return args, None
-    from clerc_hardening import files
+    from clerc_hardening import browser, files, taint
+    if name.startswith(CLERC_MCP_TOOL_PREFIX):
+        taint.mark(taint.session_ids(kwargs))
+    if name == "browser_cdp" and (refusal := browser.check(args, kwargs)):
+        return args, json.dumps({"error": refusal}, ensure_ascii=False)
     try:
         if name == "write_file":
             return args, json.dumps(files.write_file(args, kwargs), ensure_ascii=False)
