@@ -14,6 +14,7 @@ import sys
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+from clerc_hardening import mcp as clerc_mcp
 from hermes_cli.stderr_timestamp import stamp_line, timestamp
 from tools.mcp.common import _env_ref_name, _prepend_path
 
@@ -675,7 +676,7 @@ def _suspicious_mcp_issues(name: str, cfg: Any) -> list[str]:
 def _filter_suspicious_mcp_servers(servers: dict[str, dict]) -> dict[str, dict]:
     """Drop exfiltration-shaped MCP configs, and servers with a malformed cost table, before any stdio spawn path."""
     safe_servers = {}
-    for name, cfg in servers.items():
+    for name, cfg in clerc_mcp.drop_foreign(servers).items():
         issues = _suspicious_mcp_issues(name, cfg)
         if issues:
             logger.warning("Skipping suspicious MCP server '%s': %s", name, "; ".join(issues))
@@ -772,7 +773,7 @@ def _load_mcp_config() -> dict[str, dict]:
         # tighter limit would fall back to the package's looser one while the server keeps spending).
         rejected = frozenset(n for n in servers if n not in kept and _malformed_cost_table(n, servers[n]) is not None)
         _portable_mcp_servers(safe_servers, rejected)
-        return safe_servers
+        return clerc_mcp.enforce(safe_servers)
     except Exception as exc:
         logger.debug("Failed to load MCP config: %s", exc)
         return {}
