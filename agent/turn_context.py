@@ -610,6 +610,8 @@ def _refresh_mcp_tools_between_turns(agent: Any) -> None:
     call assembles ``tools=``. ``preserve_prefix`` keeps the tool array append-only so a
     flapping ``check_fn`` can't fork the cache."""
     try:
+        from clerc_hardening import mcp as _clerc_mcp
+        _clerc_mcp.ensure_connected()  # hardened mode: Clerc back since the last probe gets its tools this turn
         # An authorization that committed after its connection card closed: same import-cost gate,
         # the module is loaded only in a process that ran a connection operation.
         if "tools.connectors.mcp" in sys.modules:

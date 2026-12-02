@@ -212,8 +212,12 @@ class MCPServerRunMixin:
         self._reconnect_event.clear()
         paused = False
         while True:
-            outcome = await self._wait_for_reconnect_or_shutdown(
-                timeout=None if quiet and not self._clerc_never_parked() else self._next_park_probe_timeout())
+            self._clerc_park_waiting = True  # a reconnect request now reaches this wait (clerc_hardening.mcp.ensure_connected)
+            try:
+                outcome = await self._wait_for_reconnect_or_shutdown(
+                    timeout=None if quiet and not self._clerc_never_parked() else self._next_park_probe_timeout())
+            finally:
+                self._clerc_park_waiting = False
             if outcome == "shutdown":
                 return True
             # A disabled or deleted config entry must stop the self-probe here: the probe
