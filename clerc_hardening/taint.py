@@ -1,12 +1,16 @@
 """Which sessions have read untrusted mail content.
 
-A session is tainted from its first call to a tool of the ``clerc`` MCP server: mail bodies enter the
-context there. The mark is per process and never cleared: a prompt-injected session must not wash it out.
+In hardened mode every session is tainted from the start: each Clerc session touches mail (the prompt
+carries subjects and names, the persistent history carries earlier mails), and a mark that depended on a first
+MCP call would be lost on restart. Outside hardened mode a session is tainted from its first call to a tool of
+the ``clerc`` MCP server, and the mark is never cleared.
 """
 
 from __future__ import annotations
 
 import threading
+
+from clerc_hardening.policy import is_hardened
 from collections import OrderedDict
 from collections.abc import Iterable
 
@@ -29,6 +33,8 @@ def mark(ids: Iterable[str]) -> None:
 
 def is_tainted(ids: Iterable[str]) -> bool:
     """True when any id is tainted; with no id at all the call cannot be attributed, so any taint counts."""
+    if is_hardened():
+        return True
     ids = list(ids)
     with _lock:
         return bool(_tainted) if not ids else any(i in _tainted for i in ids)

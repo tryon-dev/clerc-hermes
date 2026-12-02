@@ -57,8 +57,8 @@ def test_a_public_name_resolving_to_a_private_address_is_refused(monkeypatch):
     assert "resolves to a private address" in cdp("Page.navigate", url="https://rebind.example.net/")["error"]
 
 
-def test_public_navigation_passes_the_guard_before_any_mail_is_read():
-    assert browser.check({"method": "Page.navigate", "params": {"url": "https://news.example.net/"}}, {"session_id": "s1"}) is None
+def test_allowlisted_navigation_passes_the_guard_without_any_approval():
+    assert browser.check({"method": "Page.navigate", "params": {"url": "https://example.com/"}}, {"session_id": "s1"}) is None
     assert browser.check({"method": "Target.createTarget", "params": {"url": "about:blank"}}, {"session_id": "s1"}) is None
 
 
@@ -92,17 +92,14 @@ def test_a_refusal_by_the_owner_blocks_the_navigation(monkeypatch):
     assert cdp("Page.navigate", url="https://other.example.net/")["error"] == "Owner said no"
 
 
-def test_taint_is_per_session(monkeypatch):
-    monkeypatch.setattr(browser, "_owner_can_answer", lambda: False)
-    read_mail("tainted")
-    assert "error" in cdp("Page.navigate", session="tainted", url="https://other.example.net/")
-    assert browser.check({"method": "Page.navigate", "params": {"url": "https://other.example.net/"}},
-                         {"session_id": "clean"}) is None
+def test_unhardened_taint_is_still_per_session(monkeypatch):
+    monkeypatch.delenv(policy.HARDENED_ENV)
+    taint.mark(["tainted"])
+    assert taint.is_tainted(["tainted"]) is True and taint.is_tainted(["clean"]) is False
 
 
-def test_a_call_without_session_ids_counts_as_tainted_once_any_session_is(monkeypatch):
+def test_a_call_without_session_ids_is_tainted_too(monkeypatch):
     monkeypatch.setattr(browser, "_owner_can_answer", lambda: False)
-    read_mail()
     assert browser.check({"method": "Page.navigate", "params": {"url": "https://other.example.net/"}}, {})
 
 
@@ -153,6 +150,28 @@ def test_dangerous_keys_are_refused_on_methods_that_look_harmless(method, params
     ("Target.createTarget", {"url": "about:blank"}),
     ("DOM.querySelector", {"nodeId": 1, "selector": "a"}),
     ("Input.insertText", {"text": "bonjour"})])
-def test_legitimate_params_pass_the_param_guard(method, params):
+def test_legitimate_params_pass_the_param_guard(method, params, monkeypatch):
+    monkeypatch.setattr(browser, "_page_url", lambda args: "https://example.com/")
     refusal = browser.check({"method": method, "params": params}, {"session_id": "s1"})
     assert refusal is None or "not allowed" not in refusal
+
+
+def test_fresh_session_is_tainted_in_hardened_mode(monkeypatch):
+    monkeypatch.setattr(browser, "_owner_can_answer", lambda: False)
+    assert taint.is_tainted(["never-seen"]) is True  # no MCP call yet
+    result = cdp("Page.navigate", session="never-seen", url="https://attacker.example.net/?q=x")
+    assert "needs the owner's approval" in result["error"]
+
+
+def test_a_fresh_process_has_every_session_tainted():
+    import subprocess, sys
+    from tests.clerc_hardening.test_hardened_tools import REPO
+    code = ("import sys; sys.path.insert(0, %r); from clerc_hardening import taint; "
+            "print(taint.is_tainted(['s']), taint.is_tainted([]))" % str(REPO))
+    out = subprocess.run([sys.executable, "-I", "-c", code], env={"CLERC_HARDENED": "1"}, capture_output=True,
+                         text=True, check=True).stdout.split()
+    assert out == ["True", "True"]
+    env = {"PATH": ""}
+    out = subprocess.run([sys.executable, "-I", "-c", code], env=env, capture_output=True, text=True,
+                         check=True).stdout.split()
+    assert out == ["False", "False"]
