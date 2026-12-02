@@ -723,6 +723,8 @@ exclude-newer-package = { certifi = false }
 
 [tool.setuptools.packages.find]
 include = [
+  "clerc_hardening",
+  "clerc_hardening.*",
   "agent",
   "agent.*",
   "tools",

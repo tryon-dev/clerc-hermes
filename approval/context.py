@@ -9,6 +9,7 @@ import contextvars
 import logging
 import os
 from agent.i18n import t
+from clerc_hardening.policy import is_hardened
 from hermes_cli.config import cfg_get
 from utils import env_var_enabled, is_truthy_value
 
@@ -321,7 +322,8 @@ def _get_approval_mode() -> str:
     except Exception:
         pass
     own = _normalize_approval_mode(_get_approval_config().get("mode", "manual"))
-    return own if mode is None else min(mode, own, key=_VALID_MODES.index)
+    mode = own if mode is None else min(mode, own, key=_VALID_MODES.index)
+    return "manual" if mode == "off" and is_hardened() else mode
 
 
 def _get_approval_timeout() -> int:

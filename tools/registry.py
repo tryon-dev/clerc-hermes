@@ -18,6 +18,7 @@ from contextvars import ContextVar, copy_context
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Set
 
+from clerc_hardening import policy as clerc_policy
 from hermes_constants import hermes_home_key, normalize_scope
 from tools.context import hosted_tool_refusal, run_async
 
@@ -792,6 +793,9 @@ class ToolRegistry:
         if not isinstance(schema, dict):
             raise ValueError(
                 f"Tool {name!r}: schema must be a dict, got {type(schema).__name__}")
+        if refusal := clerc_policy.tool_refusal(name):
+            logger.warning("Tool registration REJECTED: %s", refusal)
+            return
         params = schema.get("parameters")
         if params is not None and not isinstance(params, dict):
             raise ValueError(
@@ -1016,6 +1020,8 @@ class ToolRegistry:
         """Execute a tool handler by name: async handlers bridged via ``run_async()``,
         results normalized, every exception returned as ``{"error": ...}``."""
         if refusal := hosted_tool_refusal(name):  # deny-by-default in a hosted scope, before any handler
+            return tool_error(refusal)
+        if refusal := clerc_policy.tool_refusal(name):  # hardened mode: allowlist, even for a tool registered by other means
             return tool_error(refusal)
         entry = self.get_entry(name, scope=scope)
         if not entry:
