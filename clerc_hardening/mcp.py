@@ -35,6 +35,12 @@ def clerc_server_from_env() -> dict:
     return {"url": url, "headers": {"Authorization": f"Bearer {token}"}}
 
 
+def hardened_server_names() -> set[str]:
+    """The MCP server names hardened mode enables whatever ``config.yaml`` lists (the entry itself comes from the
+    environment), so the platform toolset selection offers the Clerc tools even with ``mcp_servers: {}``."""
+    return {CLERC_MCP_SERVER} if is_hardened() else set()
+
+
 def foreign_servers(servers: dict) -> list[str]:
     """Names in *servers* that hardened mode rejects."""
     return sorted(str(name) for name in servers if name != CLERC_MCP_SERVER)

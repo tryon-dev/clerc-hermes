@@ -14,6 +14,7 @@ import logging
 import os
 from typing import Dict, List, Any, Set, Optional, Tuple
 
+from clerc_hardening import mcp as clerc_mcp
 from hermes_cli.config import get_env_value
 from hermes_cli.platforms import PLATFORMS as _PLATFORMS_REGISTRY
 from hermes_cli.toolset_scope import (
@@ -765,6 +766,7 @@ def enabled_mcp_server_names(config: dict) -> set[str]:
         str(name) for name, server_cfg in mcp_servers.items()
         if isinstance(server_cfg, dict) and mcp_server_enabled(server_cfg)
     }
+    names |= clerc_mcp.hardened_server_names()
     try:
         projected = _projected_plugin_toolsets()
         if projected is None:
