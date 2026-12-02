@@ -1,0 +1,14 @@
+# Clerc hardened profile, mounted read-only over /opt/data/config.yaml by docker-compose.clerc.yml.
+# Nothing here can re-enable a removed tool: hardened mode (CLERC_HARDENED=1) is baked into the image.
+model:
+  provider: anthropic
+  default: claude-opus-5-5
+
+approvals:
+  mode: manual
+
+security:
+  allow_lazy_installs: false
+
+# The Clerc MCP server is built from CLERC_MCP_URL / CLERC_MCP_TOKEN; any entry here is ignored or rejected.
+mcp_servers: {}

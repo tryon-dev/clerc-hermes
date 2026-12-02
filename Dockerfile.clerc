@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+# Clerc hardened layer on top of the image built from this repo's own Dockerfile:
+#   scripts/clerc/build.sh   (builds the base, then this layer)
+# BASE_IMAGE is a local tag of the upstream build at the pinned release tag.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER root
+
+# Hardened mode twice: the environment and a read-only marker next to the code (see clerc_hardening/policy.py).
+ENV CLERC_HARDENED=1 \
+    CLERC_WORKSPACE_ROOT=/workspace \
+    HERMES_DASHBOARD=0 \
+    API_SERVER_HOST=0.0.0.0 \
+    API_SERVER_PORT=8642 \
+    BROWSER_CDP_URL=http://127.0.0.1:9222
+RUN touch /opt/hermes/clerc_hardening/HARDENED && chmod 0444 /opt/hermes/clerc_hardening/HARDENED
+
+# documents/ is mounted read-only by compose; clerc/ is the only writable place.
+RUN mkdir -p /workspace/documents /workspace/clerc && chown hermes:hermes /workspace/clerc
+
+COPY docker/clerc/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
+RUN chmod +x /etc/s6-overlay/s6-rc.d/clerc-chromium/run && \
+    touch /etc/s6-overlay/s6-rc.d/user/contents.d/clerc-chromium

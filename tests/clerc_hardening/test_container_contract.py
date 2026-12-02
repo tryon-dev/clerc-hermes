@@ -1,0 +1,44 @@
+"""The compose file and the Dockerfile layer keep the API server private and the image hardened."""
+
+from pathlib import Path
+
+import hermes_yaml
+
+REPO = Path(__file__).resolve().parents[2]
+COMPOSE = hermes_yaml.safe_load((REPO / "docker-compose.clerc.yml").read_text())
+SERVICE = COMPOSE["services"]["hermes"]
+
+
+def test_nothing_is_published_to_the_host():
+    assert all("ports" not in s for s in COMPOSE["services"].values())
+    assert all(s.get("network_mode") != "host" for s in COMPOSE["services"].values())
+
+
+def test_the_api_network_is_internal_and_there_is_no_dashboard_service():
+    assert COMPOSE["networks"]["clerc-hermes-net"]["internal"] is True
+    assert set(COMPOSE["services"]) == {"hermes"}
+    assert SERVICE["command"] == ["gateway", "run"]
+
+
+def test_documents_is_mounted_read_only_and_clerc_is_the_only_writable_workspace_mount():
+    workspace = [v for v in SERVICE["volumes"] if ":/workspace/" in v]
+    assert any(v.endswith(":/workspace/documents:ro") for v in workspace)
+    assert [v for v in workspace if not v.endswith(":ro")][0].endswith(":/workspace/clerc")
+
+
+def test_the_api_key_is_required_and_no_env_file_leaks_other_secrets():
+    assert "env_file" not in SERVICE
+    for name in ("API_SERVER_KEY", "ANTHROPIC_API_KEY", "CLERC_MCP_TOKEN", "CLERC_MCP_URL"):
+        assert SERVICE["environment"][name].startswith("${" + name + ":?")
+
+
+def test_the_container_drops_privileges():
+    assert SERVICE["cap_drop"] == ["ALL"] and "no-new-privileges:true" in SERVICE["security_opt"]
+
+
+def test_the_image_layer_bakes_hardened_mode_and_loopback_chromium():
+    dockerfile = (REPO / "Dockerfile.clerc").read_text()
+    assert "CLERC_HARDENED=1" in dockerfile and "clerc_hardening/HARDENED" in dockerfile
+    assert "HERMES_DASHBOARD=0" in dockerfile
+    run = (REPO / "docker/clerc/s6-rc.d/clerc-chromium/run").read_text()
+    assert "--remote-debugging-address=127.0.0.1" in run and "--incognito" in run

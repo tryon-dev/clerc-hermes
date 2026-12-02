@@ -1,0 +1,52 @@
+# Clerc hardened Hermes. Run with:
+#   docker compose -f docker-compose.clerc.yml \
+#     --env-file /Users/lucas/Documents/GitHub/clerc/server/.env --env-file .env.clerc up -d
+# --env-file only feeds ${...} interpolation: of the first file, only ANTHROPIC_API_KEY reaches the container
+# (an env_file: entry would hand Hermes every secret of the Clerc server).
+#
+# No `ports:` anywhere: 8642 is reachable only from the internal network, where the Clerc server joins
+# as `clerc-hermes-net` (external there) and calls http://hermes:8642.
+name: clerc-hermes
+
+services:
+  hermes:
+    image: clerc-hermes:${CLERC_HERMES_TAG:-v0.23.6}
+    container_name: clerc-hermes
+    hostname: hermes
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # What the s6 stage2 hook needs to remap the hermes user and chown /opt/data, nothing more.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+    pids_limit: 512
+    mem_limit: 4g
+    shm_size: 512m
+    tmpfs:
+      - /tmp:size=512m
+    environment:
+      HERMES_UID: ${HERMES_UID:-10000}
+      HERMES_GID: ${HERMES_GID:-10000}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY is not set (first --env-file)}
+      API_SERVER_KEY: ${API_SERVER_KEY:?API_SERVER_KEY is not set (.env.clerc)}
+      CLERC_MCP_URL: ${CLERC_MCP_URL:?CLERC_MCP_URL is not set (.env.clerc)}
+      CLERC_MCP_TOKEN: ${CLERC_MCP_TOKEN:?CLERC_MCP_TOKEN is not set (.env.clerc)}
+      CLERC_BROWSER_ALLOWLIST: ${CLERC_BROWSER_ALLOWLIST:-}
+    volumes:
+      - hermes-data:/opt/data
+      - ./docker/clerc/config.yaml:/opt/data/config.yaml:ro
+      - ${CLERC_DOCUMENTS_DIR:?CLERC_DOCUMENTS_DIR is not set (.env.clerc)}:/workspace/documents:ro
+      - ${CLERC_OUTPUT_DIR:?CLERC_OUTPUT_DIR is not set (.env.clerc)}:/workspace/clerc
+    networks:
+      clerc-hermes-net: {}   # internal only: the Clerc server and the MCP endpoint
+      egress: {}             # outbound to api.anthropic.com and the browser; publishes nothing
+
+volumes:
+  hermes-data:
+
+networks:
+  clerc-hermes-net:
+    name: clerc-hermes-net
+    internal: true
+  egress:
+    driver: bridge
