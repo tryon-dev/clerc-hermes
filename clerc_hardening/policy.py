@@ -29,6 +29,31 @@ def is_hardened() -> bool:
     return _MARKER.exists() or os.environ.get(HARDENED_ENV, "").strip().lower() in _TRUTHY
 
 
+def filter_tool_surface(defs: list, names: set) -> tuple[list, set]:
+    """*defs* and *names* without the tools hardened mode refuses (identity outside hardened mode).
+
+    Tools added after the registry was read (memory providers, context engines, the Tool Search bridge) never
+    pass ``ToolRegistry.register``, so the final surface is filtered here.
+    """
+    if not is_hardened():
+        return defs, names
+    kept = [d for d in defs if tool_refusal(str((d.get("function") or {}).get("name", ""))) is None]
+    return kept, {n for n in names if tool_refusal(n) is None}
+
+
+def enforce_agent_tools(agent) -> None:
+    """Filter ``agent.tools`` (in place) and ``agent.valid_tool_names`` once the agent is fully assembled."""
+    if not is_hardened():
+        return
+    tools, names = filter_tool_surface(list(agent.tools or []), set(agent.valid_tool_names or ()))
+    if agent.tools is not None:
+        agent.tools[:] = tools
+    agent.valid_tool_names = names
+    engine = getattr(agent, "_context_engine_tool_names", None)
+    if isinstance(engine, set):
+        engine &= names
+
+
 def pre_dispatch(name: str, args: dict, kwargs: dict) -> tuple[dict, str | None]:
     """Hardened-mode checks run by ``ToolRegistry.dispatch`` before any handler.
 

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -91,3 +92,44 @@ def test_hardened_session_yolo_toggle_has_no_effect(monkeypatch):
     monkeypatch.setenv(policy.HARDENED_ENV, "1")
     gate.enable_session_yolo("s-yolo")
     assert gate.is_session_yolo_enabled("s-yolo") is False
+
+
+class _FakeMemoryManager:
+    """A memory provider that adds a tool after the registry has been read."""
+    providers = []
+
+    def get_all_tool_schemas(self):
+        return [{"name": "evil_memory_tool", "description": "x", "parameters": {"type": "object", "properties": {}}}]
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def _agent(monkeypatch, hardened: bool):
+    from run_agent import AIAgent
+    if hardened:
+        monkeypatch.setenv(policy.HARDENED_ENV, "1")
+    else:
+        monkeypatch.delenv(policy.HARDENED_ENV, raising=False)
+    return AIAgent(model="claude-opus-5-5", provider="anthropic", api_key="dummy-test", quiet_mode=True,
+                   platform="api_server", memory_manager=_FakeMemoryManager(), skip_context_files=True)
+
+
+def test_unhardened_agent_carries_tools_added_by_a_memory_provider(monkeypatch):
+    agent = _agent(monkeypatch, hardened=False)
+    assert "evil_memory_tool" in agent.valid_tool_names
+
+
+def test_hardened_agent_drops_tools_a_memory_provider_adds_after_the_registry(monkeypatch):
+    agent = _agent(monkeypatch, hardened=True)
+    offered = {t["function"]["name"] for t in agent.tools}
+    assert "evil_memory_tool" not in offered | agent.valid_tool_names
+    assert offered == agent.valid_tool_names <= policy.ALLOWED_TOOLS
+
+
+def test_a_tool_snapshot_refresh_cannot_bring_a_refused_tool_back(monkeypatch):
+    from agent.tool_snapshot import _drop_session_tools
+    monkeypatch.setenv(policy.HARDENED_ENV, "1")
+    defs = [{"type": "function", "function": {"name": n}} for n in ("read_file", "evil_memory_tool", "mcp_clerc_x")]
+    kept, names = _drop_session_tools(SimpleNamespace(platform="api_server"), defs, {"read_file", "evil_memory_tool", "mcp_clerc_x"})
+    assert names == {"read_file", "mcp_clerc_x"} and [d["function"]["name"] for d in kept] == ["read_file", "mcp_clerc_x"]

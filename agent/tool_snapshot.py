@@ -7,6 +7,7 @@ import json
 import threading
 from collections import OrderedDict
 from typing import Optional
+from clerc_hardening import policy as clerc_policy
 from tools.mcp.common import _core
 
 logger = logging.getLogger("tools.mcp.client")
@@ -70,6 +71,7 @@ def _drop_session_tools(agent, new_defs: list, new_names: set) -> tuple:
     # Drops only: runs after a merge, where a carried or pinned entry keeps the bytes already sent. The one-shot
     # schema variants (``tools.toolsets.agent_tool_surface``) shape fresh definitions, before any merge.
     from tools.toolsets import agent_tool_drops
+    new_defs, new_names = clerc_policy.filter_tool_surface(new_defs, new_names)
     drops = agent_tool_drops(agent)
     if not drops:
         return new_defs, new_names
