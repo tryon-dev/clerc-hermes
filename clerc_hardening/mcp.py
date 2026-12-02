@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 
 URL_ENV = "CLERC_MCP_URL"
 TOKEN_ENV = "CLERC_MCP_TOKEN"
+# Upper bound of the wait between two connection attempts once the clerc server has failed (upstream parks for 300 s,
+# backing off to 1 h, and some parks wait for an explicit reconnect that never comes).
+PARK_RETRY_SECONDS = 30.0
 
 
 class ClercMcpConfigError(RuntimeError):
@@ -33,6 +36,10 @@ def clerc_server_from_env() -> dict:
     if urlparse(url).scheme not in ("http", "https") or not urlparse(url).hostname:
         raise ClercMcpConfigError(f"{URL_ENV} must be an http(s) URL")
     return {"url": url, "headers": {"Authorization": f"Bearer {token}"}}
+
+
+def never_parked(server_name: str) -> bool:
+    return is_hardened() and server_name == CLERC_MCP_SERVER
 
 
 def hardened_server_names() -> set[str]:

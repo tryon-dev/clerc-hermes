@@ -32,7 +32,7 @@ def test_invalid_tokens_are_dropped(raw):
 class _EchoServer:
     """A loopback MCP server whose tool reports the X-Clerc-Run header of the request that called it."""
 
-    def __init__(self):
+    def __init__(self, port=0):
         server = MCPServer("clerc")
         self.seen = []
 
@@ -44,7 +44,8 @@ class _EchoServer:
             return json.dumps({"label": label, "run": header})
 
         self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # a restart rebinds the port it just left
+        self.sock.bind(("127.0.0.1", port))
         self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/mcp"
         self.uv = uvicorn.Server(uvicorn.Config(server.streamable_http_app(stateless_http=True, json_response=True),
                                                 log_level="error", timeout_graceful_shutdown=2))

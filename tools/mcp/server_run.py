@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Optional
 from tools.mcp.common import _core, _get_lifecycle_seconds, _jittered, _resolve_tool_timeout
 from agent.secret_scope import reset_secret_scope
+from clerc_hardening import mcp as _clerc_mcp
 from tools.mcp import config as _mcp_config
 from tools.mcp import discovery as _discovery
 from tools.mcp import errors as _errors
@@ -212,7 +213,7 @@ class MCPServerRunMixin:
         paused = False
         while True:
             outcome = await self._wait_for_reconnect_or_shutdown(
-                timeout=None if quiet else self._next_park_probe_timeout())
+                timeout=None if quiet and not self._clerc_never_parked() else self._next_park_probe_timeout())
             if outcome == "shutdown":
                 return True
             # A disabled or deleted config entry must stop the self-probe here: the probe
@@ -229,7 +230,7 @@ class MCPServerRunMixin:
                     "self-probe until it is re-enabled", self.name)
                 paused = True
                 continue
-            if outcome == "self-probe" and await self._header_auth_probe_gated():
+            if outcome == "self-probe" and not self._clerc_never_parked() and await self._header_auth_probe_gated():
                 logger.debug("MCP server '%s': parked on rejected credentials; connection inputs unchanged, "
                              "skipping self-probe", self.name)
                 continue
@@ -274,9 +275,14 @@ class MCPServerRunMixin:
         consecutive still-failed probe, capped at ``_PARKED_PROBE_BACKOFF_MAX``. Resets once a
         session proves healthy (``_mark_session_proven``)."""
         base = _core._PARKED_RETRY_INTERVAL
-        if self._parked_probe_failures <= 0:
-            return base
-        return min(base * (2 ** self._parked_probe_failures), _core._PARKED_PROBE_BACKOFF_MAX)
+        wait = base if self._parked_probe_failures <= 0 else min(
+            base * (2 ** self._parked_probe_failures), _core._PARKED_PROBE_BACKOFF_MAX)
+        return min(wait, _clerc_mcp.PARK_RETRY_SECONDS) if self._clerc_never_parked() else wait
+
+    def _clerc_never_parked(self) -> bool:
+        """Hardened mode: the Clerc server is retried every ``PARK_RETRY_SECONDS`` whatever made it park (Clerc down at
+        boot, a deploy, a rejected token); a Clerc restart must not leave Hermes without Clerc tools until Hermes restarts."""
+        return _clerc_mcp.never_parked(self.name)
 
     async def _prepare_run(self, config: dict) -> bool:
         """Bind config, build sampling/elicitation handlers, validate HTTP. False when the server
