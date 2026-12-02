@@ -18,9 +18,9 @@ def hardened(monkeypatch):
     monkeypatch.setattr("browser.session_cdp.get_cdp_override_raw", lambda: "http://127.0.0.1:9222")
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 0))])
     monkeypatch.setattr(taint, "_tainted", taint.OrderedDict())
-    if registry.get_entry("mcp_clerc_probe") is None:
-        registry.register(name="mcp_clerc_probe", toolset="mcp-clerc", handler=lambda args, **kw: "{}",
-                          schema={"name": "mcp_clerc_probe", "description": "probe",
+    if registry.get_entry("mcp__clerc__probe") is None:
+        registry.register(name="mcp__clerc__probe", toolset="mcp-clerc", handler=lambda args, **kw: "{}",
+                          schema={"name": "mcp__clerc__probe", "description": "probe",
                                   "parameters": {"type": "object", "properties": {}}})
 
 
@@ -30,7 +30,7 @@ def cdp(method, session="s1", **params):
 
 
 def read_mail(session="s1"):
-    registry.dispatch("mcp_clerc_probe", {}, task_id=session, session_id=session)
+    registry.dispatch("mcp__clerc__probe", {}, task_id=session, session_id=session)
 
 
 @pytest.mark.parametrize("method", [

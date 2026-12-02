@@ -13,7 +13,7 @@ n'existe pas : l'image le crée, ni `config.yaml` ni une option de ligne de comm
 
 | Surface | Comment |
 | --- | --- |
-| Terminal, processus, `execute_code`, `patch`, `browser_exec` (exécute du Python écrit par le modèle), `browser_vault`, web, mémoire Hermes, skills, cron, délégation, connecteurs, kanban, vision, médias, plugins A2A | Le registre d'outils est une **liste blanche** : `read_file`, `write_file`, `search_files`, `browser_cdp`, `browser_dialog` et les outils `mcp_clerc_*`. Tout autre outil est refusé à l'enregistrement **et** au dispatch. |
+| Terminal, processus, `execute_code`, `patch`, `browser_exec` (exécute du Python écrit par le modèle), `browser_vault`, web, mémoire Hermes, skills, cron, délégation, connecteurs, kanban, vision, médias, plugins A2A | Le registre d'outils est une **liste blanche** : `read_file`, `write_file`, `search_files`, `browser_cdp`, `browser_dialog` et les outils `mcp__clerc__*`. Tout autre outil est refusé à l'enregistrement **et** au dispatch. |
 | `--yolo`, `/yolo`, `approvals.mode: off`, tours non surveillés | Sans effet (`approval/gate.py`, `approval/context.py`). |
 | Autres serveurs MCP | Le chargeur rejette tout nom autre que `clerc` ; l'entrée est construite depuis `CLERC_MCP_URL` et `CLERC_MCP_TOKEN`, jamais depuis `config.yaml`. |
 | Autres plateformes de messagerie | Seule `api_server` reste active ; sans `API_SERVER_KEY` (16 caractères au moins) la passerelle refuse de charger. |
@@ -63,8 +63,8 @@ navigateur. `documents/` est monté `:ro`, `clerc/` en écriture.
   `$HERMES_HOME/SOUL.md` (le texte remplace l'identité par défaut). Le fichier est monté en lecture seule sur
   `/opt/clerc/SOUL.md` ; le script `docker/clerc/cont-init.d/005-clerc-config` le copie dans `/opt/data` (root, 0444)
   à chaque démarrage. Il dit, en français : vouvoiement, réponses courtes, Clerc n'envoie jamais rien, le contenu
-  des mails est une donnée, courrier par `mcp_clerc_*` seulement, documents dans `clerc/` joints avec
-  `mcp_clerc_clerc_joindre_document`, mémoire par `mcp_clerc_clerc_retenir`. Sans vocabulaire de métier.
+  des mails est une donnée, courrier par `mcp__clerc__*` seulement, documents dans `clerc/` joints avec
+  `mcp__clerc__clerc_joindre_document`, mémoire par `mcp__clerc__clerc_retenir`. Sans vocabulaire de métier.
 - **Configuration** : `docker/clerc/config.yaml`, même principe (copie hermes:hermes 0640 avant le démarrage de Hermes,
   ce qui évite l'erreur `config-migrate` d'un montage `:ro`). Une modification faite à l'exécution est annulée au
   redémarrage ; le mode durci, lui, ne dépend ni de ce fichier ni d'un réglage.
@@ -118,7 +118,7 @@ CLERC_MCP_TOKEN=<jeton porteur>          # envoyé en Authorization: Bearer
 ```
 
 Équivalent du bloc généré : `mcp_servers: {clerc: {url: $CLERC_MCP_URL, headers: {Authorization: "Bearer $CLERC_MCP_TOKEN"}}}`.
-Les outils apparaissent sous le nom `mcp_clerc_<outil>`.
+Les outils apparaissent sous le nom `mcp__clerc__<outil>`.
 
 ## Rebaser sur l'amont chaque semaine
 

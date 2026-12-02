@@ -22,7 +22,8 @@ ALLOWED_TOOLS = frozenset({
     "browser_cdp", "browser_dialog",
 })
 CLERC_MCP_SERVER = "clerc"
-CLERC_MCP_TOOL_PREFIX = f"mcp_{CLERC_MCP_SERVER}_"
+# Registry name of an MCP tool: mcp__<server>__<tool> (tools/mcp/schema.py::mcp_prefixed_tool_name).
+CLERC_MCP_TOOL_PREFIX = f"mcp__{CLERC_MCP_SERVER}__"
 
 
 def is_hardened() -> bool:
