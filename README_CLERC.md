@@ -19,11 +19,12 @@ n'existe pas : l'image le crée, ni `config.yaml` ni une option de ligne de comm
 | Autres plateformes de messagerie | Seule `api_server` reste active ; sans `API_SERVER_KEY` (16 caractères au moins) la passerelle refuse de charger. |
 | Tableau de bord web | `start_server` s'arrête ; le service s6 n'est pas lancé (`HERMES_DASHBOARD=0`). |
 
-## Patches (fichiers de l'amont modifiés : 12)
+## Patches (fichiers de l'amont modifiés : 21, liste ci-dessous non exhaustive : `git diff v0.23.6 --diff-filter=M --name-only`)
 
 `tools/registry.py` (liste blanche, `pre_dispatch`), `approval/gate.py`, `approval/context.py`,
 `tools/mcp/config.py`, `tools/mcp/server_run.py` (le serveur `clerc` n'est jamais garé), `gateway/config.py`,
-`gateway/platforms/api_server_openai_routes.py` (`content_filter`), `persistence/sqlite/conversation/_store/rewind.py`
+`gateway/platforms/api_server_openai_routes.py` (`content_filter`), `gateway/run_turn_runner_approval_transport.py` et
+`gateway/session_api_turn.py` (canal d'approbation d'un tour API), `agent/turn_context.py` (reconnexion de Clerc au début du tour), `persistence/sqlite/conversation/_store/rewind.py`
 (retenue d'un tour refusé), `hermes_cli/web_server.py`, `pyproject.toml` (inclut le paquet).
 Le reste est ajouté : `clerc_hardening/`, `tests/clerc_hardening/`, `Dockerfile.clerc`, `docker-compose.clerc.yml`,
 `docker/clerc/`, `scripts/clerc/build.sh`, `.env.clerc.example`.
@@ -40,8 +41,9 @@ Le reste est ajouté : `clerc_hardening/`, `tests/clerc_hardening/`, `Dockerfile
   adresses privées, boucle locale, lien-local, CGNAT, métadonnées et noms qui résolvent vers le privé refusés.
   **Règle de souillure** (en mode durci toute session compte comme souillée) : dès qu'une session a appelé un outil du serveur `clerc`, naviguer hors de
   `CLERC_BROWSER_ALLOWLIST` (domaines séparés par des virgules, sous-domaines inclus) demande l'accord du dirigeant
-  par `approval.gate.request_tool_approval`. Sans canal d'approbation (requête non streamée), refus avec un message
-  clair. Saisie et clic limités aux pages de la liste blanche.
+  par `approval.gate.request_tool_approval`. Sans canal d'approbation (requête non streamée), refus **immédiat** avec un
+  message clair (décision `denied`, raison `off_allowlist_no_approval_channel`), sans attendre le délai de la porte
+  (voir « Canal d'approbation d'un tour API »). Saisie et clic limités aux pages de la liste blanche.
 - **API et conteneur** : voir plus bas.
 
 ## Lancer
@@ -143,15 +145,36 @@ Sans clé : `401 {"error": {"code": "gateway_auth_failed"}}`. `GET /health` ne d
   Le serveur Clerc garde un tour à la fois par tenant (comme son `409 busy`).
 - **Réessais** : en-tête `Idempotency-Key` (1 à 255 caractères) pour qu'un réessai rende la même réponse.
 - **Approbation du dirigeant** (navigateur souillé) : seule la requête streamée (`"stream": true`, SSE) ou `/v1/runs`
-  (`approval.request` puis `POST /v1/runs/{id}/approval`) peut la demander ; en non streamé la navigation est refusée.
+  (`approval.request` puis `POST /v1/runs/{id}/approval`) peut la demander ; en non streamé la navigation est refusée
+  **aussitôt** (pas d'attente de 300 s, le tour répond dans la seconde).
 - **Streaming** : SSE standard `chat.completion.chunk` plus l'évènement `hermes.tool.progress`. Non requis pour le
   courrier ; utile pour afficher la progression dans le chat.
+
+## Canal d'approbation d'un tour API
+
+Le lanceur de tours enregistre un notificateur d'approbation pour **tout** tour, y compris un appel non streamé dont
+l'adaptateur API ne sait pas `send()` : « un notificateur est enregistré » ne veut donc pas dire « le dirigeant peut
+répondre ». `browser._owner_can_answer()` lit le notificateur de la session courante : celui d'un tour API du lanceur porte
+`owner_can_answer()` (`run_turn_runner_approval_transport.py`), vrai seulement si un observateur de contrôles
+(`session_api_turn.observe_api_controls`, marqué `controls_admission`, posé par le flux SSE et par `/v1/runs`) est attaché à
+l'admission en cours (`clerc_hardening/approval_channel.py`, échec = faux). Tout autre notificateur (pont `/v1/runs` hors
+autorité de sessions, flux hors autorité) vaut canal. Pas de canal : refus immédiat, ligne d'audit
+`denied` / `off_allowlist_no_approval_channel`, aucune demande à la porte. Avec canal, la demande part comme avant
+(`approval_requested`, puis `owner_approved` ou `owner_refused`).
 
 ## Clerc arrêté ou redéployé : les outils reviennent seuls
 
 En mode durci, le serveur MCP `clerc` n'est jamais garé : Clerc absent au démarrage de Hermes, redémarré ou redéployé,
 la connexion est retentée toutes les 30 s au plus (`clerc_hardening.mcp.PARK_RETRY_SECONDS`), jeton refusé compris, et
-les outils `mcp__clerc__*` sont de nouveau proposés au modèle au tour suivant. Tant que Clerc est absent, ils ne le sont pas.
+les outils `mcp__clerc__*` sont de nouveau proposés au modèle. Tant que Clerc est absent, ils ne le sont pas.
+
+**Au début de chaque tour** (`agent/turn_context.py`, avant le rafraîchissement des outils MCP du tour), si le serveur `clerc`
+n'a pas de session : un serveur garé est réveillé (le sondage de 30 s est une attente, pas une porte), un serveur déjà en
+train de se reconnecter n'est qu'attendu, jamais interrompu. Attente de la session et de ses outils : **5 s au plus**
+(`clerc_hardening.mcp.TURN_RECONNECT_SECONDS`), puis le tour part, avec les outils Clerc s'ils sont revenus, sans eux sinon
+(jamais bloqué, jamais d'erreur). Clerc arrêté, chaque tour paie donc jusqu'à 5 s d'attente. La sonde de fond de 30 s reste.
+Une session morte dont la coupure n'est pas encore détectée (au plus un intervalle de keepalive) n'est pas vue comme
+déconnectée.
 
 ## Tour refusé par le filtre du fournisseur
 
