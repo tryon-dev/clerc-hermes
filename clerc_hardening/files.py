@@ -71,8 +71,8 @@ def _next_free(path: Path) -> Path:
     raise Refused("Too many versions of this file already exist.")
 
 
-def _audit(record: dict) -> None:
-    path = _audit_path()
+def append_jsonl(path: Path, record: dict) -> None:
+    """One durable line, appended without following links. Raises when the line cannot be written."""
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n"
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o640)
@@ -81,6 +81,10 @@ def _audit(record: dict) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _audit(record: dict) -> None:
+    append_jsonl(_audit_path(), record)
 
 
 def _write_target(raw: object) -> tuple[Path, Path]:

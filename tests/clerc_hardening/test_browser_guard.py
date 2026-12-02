@@ -12,8 +12,9 @@ from tools.registry import registry
 
 
 @pytest.fixture(autouse=True)
-def hardened(monkeypatch):
+def hardened(monkeypatch, tmp_path):
     monkeypatch.setenv(policy.HARDENED_ENV, "1")
+    monkeypatch.setenv("CLERC_AUDIT_LOG", str(tmp_path / "audit" / "writes.jsonl"))
     monkeypatch.setenv(browser.ALLOWLIST_ENV, "example.com, docs.example.org")
     monkeypatch.setattr("browser.session_cdp.get_cdp_override_raw", lambda: "http://127.0.0.1:9222")
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 0))])
@@ -175,3 +176,45 @@ def test_a_fresh_process_has_every_session_tainted():
     out = subprocess.run([sys.executable, "-I", "-c", code], env=env, capture_output=True, text=True,
                          check=True).stdout.split()
     assert out == ["False", "False"]
+
+
+def audit_lines(tmp_path):
+    path = tmp_path / "audit" / "navigation.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_every_navigation_decision_leaves_one_line_without_query_or_fragment(monkeypatch, tmp_path):
+    secret = "?d=SECRET-DATA#frag-SECRET"
+    cdp("Page.navigate", url="https://example.com/a/b" + secret)                    # allowlisted: allowed
+    cdp("Page.navigate", url="http://127.0.0.1:8642/health" + secret)                # private: denied
+    cdp("Target.createTarget", url="about:blank")                                    # blank: allowed
+    read_mail()
+    cdp("Page.navigate", url="https://docs.example.org/x" + secret)                  # tainted, allowlisted: allowed
+    monkeypatch.setattr(browser, "_owner_can_answer", lambda: False)
+    cdp("Page.navigate", url="https://other.example/p" + secret)                     # tainted, no channel: denied
+    monkeypatch.setattr(browser, "_owner_can_answer", lambda: True)
+    monkeypatch.setattr(gate, "request_tool_approval", lambda *a, **k: {"approved": True})
+    cdp("Page.navigate", url="https://other.example/p" + secret)                     # asked, then approved
+    lines = audit_lines(tmp_path)
+    assert [(r["decision"], r["reason"]) for r in lines] == [
+        ("allowed", "allowlisted"), ("denied", "private"), ("allowed", "blank"), ("allowed", "allowlisted"),
+        ("denied", "off_allowlist_no_approval_channel"), ("approval_requested", "off_allowlist"),
+        ("allowed", "owner_approved")]
+    assert (lines[0]["scheme"], lines[0]["host"], lines[0]["path"], lines[0]["session"]) == ("https", "example.com", "/a/b", "s1")
+    assert all(r["tainted"] is True for r in lines)  # hardened mode treats every session as tainted
+    assert "SECRET" not in (tmp_path / "audit" / "navigation.jsonl").read_text()
+
+
+def test_an_owner_refusal_is_logged_as_denied(monkeypatch, tmp_path):
+    read_mail()
+    monkeypatch.setattr(browser, "_owner_can_answer", lambda: True)
+    monkeypatch.setattr(gate, "request_tool_approval", lambda *a, **k: {"approved": False})
+    cdp("Page.navigate", url="https://other.example/")
+    assert [(r["decision"], r["reason"]) for r in audit_lines(tmp_path)] == [
+        ("approval_requested", "off_allowlist"), ("denied", "owner_refused")]
+
+
+def test_no_audit_line_no_navigation(monkeypatch, tmp_path):
+    (tmp_path / "audit").mkdir()
+    (tmp_path / "audit" / "navigation.jsonl").symlink_to(tmp_path / "elsewhere")  # O_NOFOLLOW refuses the link
+    assert "audit line could not be written" in cdp("Page.navigate", url="https://example.com/")["error"]

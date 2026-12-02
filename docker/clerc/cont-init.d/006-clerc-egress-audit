@@ -1,0 +1,9 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# Clerc: the audit directory of the filtering proxy (one line per refused destination). Owned by the proxy's own
+# user, so the proxy never needs write access to the hermes audit directory (file writes, navigation).
+set -eu
+dir="${HERMES_HOME:-/opt/data}/clerc-egress-audit"
+mkdir -p "$dir"
+chown egress:egress "$dir"
+chmod 0750 "$dir"

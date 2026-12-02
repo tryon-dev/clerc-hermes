@@ -36,7 +36,7 @@ Le reste est ajouté : `clerc_hardening/`, `tests/clerc_hardening/`, `Dockerfile
   locale (profil incognito jetable en tmpfs). Méthodes CDP en liste blanche (lecture DOM, capture, navigation,
   saisie ; pas de `Runtime.*`, cookies, stockage, réseau, envoi de fichier). Navigation : http(s) public seulement,
   adresses privées, boucle locale, lien-local, CGNAT, métadonnées et noms qui résolvent vers le privé refusés.
-  **Règle de souillure** : dès qu'une session a appelé un outil du serveur `clerc`, naviguer hors de
+  **Règle de souillure** (en mode durci toute session compte comme souillée) : dès qu'une session a appelé un outil du serveur `clerc`, naviguer hors de
   `CLERC_BROWSER_ALLOWLIST` (domaines séparés par des virgules, sous-domaines inclus) demande l'accord du dirigeant
   par `approval.gate.request_tool_approval`. Sans canal d'approbation (requête non streamée), refus avec un message
   clair. Saisie et clic limités aux pages de la liste blanche.
@@ -56,6 +56,43 @@ Le premier `--env-file` ne sert qu'à l'interpolation : seule `ANTHROPIC_API_KEY
 depuis le réseau interne `clerc-hermes-net` (`internal: true`), que le serveur Clerc rejoint comme réseau
 externe ; il appelle `http://hermes:8642`. Un second réseau (`egress`) sert aux sorties vers l'API Anthropic et au
 navigateur. `documents/` est monté `:ro`, `clerc/` en écriture.
+
+## Proxy de sortie de Chromium (HRM-05)
+
+Toute requête de Chromium (première URL, redirections, sous-ressources, retours de rebinding DNS) passe par
+`clerc_hardening/egress_proxy.py`, un proxy sans état (bibliothèque standard, aucune dépendance) lancé comme service s6
+`clerc-egress-proxy` sur `127.0.0.1:3128`, sous l'utilisateur système `egress` (pas celui du navigateur), environnement
+vide. Chromium démarre avec `--proxy-server=http://127.0.0.1:3128` et `--proxy-bypass-list=<-loopback>` (sans cela il
+joint la boucle locale directement) ; sans proxy actif il n'a plus de réseau, il ne passe jamais en direct. Le CDP sur
+`127.0.0.1:9222` n'est pas une requête de Chromium : il est inchangé.
+
+- `CONNECT hôte:port` et HTTP en forme absolue. Le proxy **résout lui-même** l'hôte, refuse (403, connexion fermée) si
+  **une seule** adresse résolue est privée, de boucle locale, lien-local, CGNAT, unique-local, multicast, réservée,
+  non spécifiée, ou de métadonnées (y compris IPv4 mappée en IPv6, NAT64, 6to4, écritures décimale, hexadécimale et
+  octale, `localhost.`), puis se connecte **à l'IP vérifiée**, pas au nom : aucun rebinding possible entre contrôle et
+  connexion. Les réponses HTTP portent `Connection: close` (Chromium ne réutilise pas la connexion pour un autre hôte).
+- La liste blanche et la règle de souillure restent dans le garde CDP ; le proxy applique seulement « jamais de
+  destination privée », sans état de session. La classification des adresses est partagée avec `browser.py`.
+- Risque résiduel : un moteur de rendu compromis (Chromium tourne en `--no-sandbox`) peut ouvrir une connexion directe,
+  rien au niveau du noyau ne l'en empêche (pas de `NET_ADMIN`). La barrière complète serait un conteneur de navigateur
+  hors de `clerc-hermes-net`. Le proxy laisse passer tous les ports publics (Chromium bloque lui-même les ports
+  dangereux). Le proxy et Chromium partagent le réseau du conteneur.
+
+## Journaux d'audit de la navigation
+
+Un fichier jsonl, `navigation.jsonl`, dans le dossier d'audit des écritures (par défaut
+`/opt/data/clerc-audit/navigation.jsonl`, à côté de `writes.jsonl` ; `CLERC_AUDIT_LOG` déplace les deux). Une ligne par
+décision du garde CDP sur `Page.navigate` et `Target.createTarget`, **y compris `allowed`** : `ts`, `session`, `scheme`,
+`host`, `path` (jamais la requête ni le fragment, qui peuvent porter des données exfiltrées), `tainted`, `decision`
+(`allowed`, `denied`, `approval_requested`) et `reason` (`private`, `invalid_url`, `allowlisted`, `blank`,
+`off_allowlist`, `off_allowlist_no_approval_channel`, `owner_approved`, `owner_refused`). Un accord demandé donne deux
+lignes (`approval_requested`, puis la réponse). Ouverture `O_APPEND | O_NOFOLLOW` ; **si la ligne ne peut pas être écrite,
+la navigation est refusée**. Critère de sortie « 0 URL hors liste ouverte sans accord » : aucune ligne `allowed` avec un
+hôte hors liste dont la raison n'est pas `owner_approved`.
+
+Le proxy écrit ses refus (une ligne par destination refusée : `ts`, `scheme`, `host`, `port`, `path`, `reason`) dans
+`/opt/data/clerc-egress-audit/refusals.jsonl`, dossier créé au démarrage et propriété de l'utilisateur `egress` seul (il
+n'a aucun droit d'écriture sur le dossier d'audit de Hermes). Un refus tient même si la ligne ne peut pas être écrite.
 
 ## Persona et configuration
 
@@ -147,12 +184,8 @@ changelog de l'amont pour tout nouvel outil ou nouveau chemin d'exécution, puis
 
 - `browser_cdp` autorise la saisie et les clics : un clic sur un lien d'une page de la liste blanche peut mener
   hors de la liste. La vraie barrière contre l'exfiltration est le réseau (proxy de sortie, non fourni).
-- La résolution DNS est vérifiée avant la navigation, pas pendant (rebinding possible entre les deux).
-- **Ouvert (HRM-05)** : les redirections du navigateur ne sont pas filtrées (seule la première URL l'est, la résolution
-  DNS est unique) : un 302 d'un site public vers une adresse privée est suivi par Chromium. Correctif prévu : un proxy
-  filtrant dans le conteneur (`--proxy-server`, refus des adresses privées après résolution, liste blanche partagée avec
-  les accords du dirigeant) et un navigateur hors du réseau `clerc-hermes-net`. Non fait : l'accord du dirigeant vit dans
-  le processus Hermes et devrait être partagé avec le proxy, ce qui demande une validation dans le conteneur qui n'a pas
-  été faite.
+- **HRM-05 fermé** (voir « Proxy de sortie » ci-dessous). Reste : le garde CDP ne voit que l'URL demandée, donc une
+  redirection d'un site de la liste blanche vers un autre site **public** n'est pas soumise à l'accord du dirigeant
+  (le proxy refuse seulement le privé).
 - Chromium tourne avec `--no-sandbox` ; le conteneur (sans ports, `cap_drop`, `no-new-privileges`) est la barrière.
 - L'API Hermes expose aussi des routes de gestion (sessions, jobs, skills) derrière la même clé.

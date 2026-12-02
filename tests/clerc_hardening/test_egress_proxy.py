@@ -2,6 +2,7 @@
 
 import http.client
 import ipaddress
+import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -139,6 +140,25 @@ def test_connect_to_a_public_name_tunnels_bytes(world):
         sock.sendall(b"GET /page HTTP/1.1\r\nHost: public.example\r\nConnection: close\r\n\r\n")
         assert b"hello" in sock.recv(4096)
     assert dialed == [PUBLIC]
+
+
+def test_every_refusal_leaves_one_line_without_the_query_string(tmp_path):
+    log = tmp_path / "refusals.jsonl"
+    server = proxy.ProxyServer(0, resolve=lambda *a, **k: [(2, 1, 6, "", ("10.0.0.9", 0))], audit=str(log))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+        assert through_proxy(port, "http://rebind.example/a/b?d=SECRET#f")[0] == 403
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(b"CONNECT 169.254.169.254:80 HTTP/1.1\r\n\r\n")
+            assert sock.recv(4096).startswith(b"HTTP/1.1 403")
+    finally:
+        server.shutdown()
+        server.server_close()
+    lines = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(r["scheme"], r["host"], r["path"], r["decision"], r["reason"]) for r in lines] == [
+        ("http", "rebind.example", "/a/b", "denied", "private"), ("connect", "169.254.169.254", "", "denied", "private")]
+    assert "SECRET" not in log.read_text()
 
 
 def test_origin_form_requests_and_other_schemes_are_refused(world):

@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import json
+import os
 import re
 import selectors
 import socket
 import socketserver
 import sys
 import threading
+import time
 from urllib.parse import urlsplit
 
 LISTEN_HOST = "127.0.0.1"
@@ -39,6 +42,10 @@ _HOP_HEADERS = frozenset({"connection", "proxy-connection", "proxy-authorization
 
 class Refused(Exception):
     """The destination is not a public address (answered 403)."""
+
+    def __init__(self, why: str, reason: str = "private"):
+        super().__init__(why)
+        self.reason = reason
 
 
 class Unreachable(Exception):
@@ -72,7 +79,7 @@ def vet(host: str, port: int, resolve=socket.getaddrinfo) -> list:
     """The addresses to connect to, or ``Refused``. Every resolved address must be public."""
     host = host.lower().rstrip(".")
     if not _HOST.fullmatch(host) or not 0 < port < 65536:
-        raise Refused("malformed destination")
+        raise Refused("malformed destination", "malformed")
     if host in LOOPBACK_HOSTS or host in METADATA_HOSTS or host.endswith(INTERNAL_SUFFIXES):
         raise Refused(f"{host} is an internal host name")
     ip = literal_ip(host)
@@ -141,7 +148,7 @@ class Handler(socketserver.BaseRequestHandler):
             method, target, _ = request_line.split(" ", 2)
             if method.upper() == "CONNECT":
                 host, _, port = target.rpartition(":")
-                upstream = self._open(host.strip("[]"), int(port))
+                upstream = self._open("connect", host.strip("[]"), int(port))
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 if rest:
                     upstream.sendall(rest)
@@ -149,7 +156,7 @@ class Handler(socketserver.BaseRequestHandler):
                 url = urlsplit(target)
                 if url.scheme != "http" or not url.hostname:
                     return self._reply(400, "absolute http:// URL or CONNECT expected")
-                upstream = self._open(url.hostname, url.port or 80)
+                upstream = self._open("http", url.hostname, url.port or 80, url.path[:200])
                 path = (url.path or "/") + ("?" + url.query if url.query else "")
                 lines = [f"{method} {path} HTTP/1.1", *_hop_free(headers), "Connection: close"]
                 upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + rest)
@@ -175,11 +182,12 @@ class Handler(socketserver.BaseRequestHandler):
             if upstream is not None:
                 upstream.close()
 
-    def _open(self, host: str, port: int) -> socket.socket:
+    def _open(self, scheme: str, host: str, port: int, path: str = "") -> socket.socket:
         try:
             addrs = vet(host, port, self.server.resolve)
         except Refused as exc:
             print(f"refused {host}:{port}: {exc}", file=sys.stderr, flush=True)
+            self.server.audit_refusal({"scheme": scheme, "host": host[:255], "port": port, "path": path, "reason": exc.reason})
             raise
         for addr in addrs:
             try:
@@ -202,17 +210,35 @@ class ProxyServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, port: int = DEFAULT_PORT, resolve=socket.getaddrinfo, connect=socket.create_connection):
+    def __init__(self, port: int = DEFAULT_PORT, resolve=socket.getaddrinfo, connect=socket.create_connection,
+                 audit: str | None = None):
         # resolve and connect are injectable so tests can stand a "public" name in front of a loopback server.
-        self.resolve, self.connect = resolve, connect
+        self.resolve, self.connect, self.audit = resolve, connect, audit
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__((LISTEN_HOST, port), Handler)
+
+    def audit_refusal(self, record: dict) -> None:
+        """One jsonl line per refusal: scheme, host, port and path only, never a query string. The refusal stands
+        even when the line cannot be written."""
+        if not self.audit:
+            return
+        line = json.dumps({"ts": time.time(), "tool": "egress_proxy", "decision": "denied", **record}, sort_keys=True)
+        try:
+            fd = os.open(self.audit, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o640)
+            try:
+                os.write(fd, (line + "\n").encode())
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            print(f"audit write failed: {exc}", file=sys.stderr, flush=True)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    ProxyServer(parser.parse_args(argv).port).serve_forever()
+    parser.add_argument("--audit", help="jsonl file receiving one line per refusal")
+    args = parser.parse_args(argv)
+    ProxyServer(args.port, audit=args.audit).serve_forever()
 
 
 if __name__ == "__main__":

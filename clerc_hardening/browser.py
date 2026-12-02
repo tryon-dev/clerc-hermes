@@ -13,13 +13,15 @@ from __future__ import annotations
 import ipaddress
 import os
 import socket
+import time
 from urllib.parse import urlparse
 
-from clerc_hardening import taint
+from clerc_hardening import files, taint
 from clerc_hardening.egress_proxy import (INTERNAL_SUFFIXES, LOOPBACK_HOSTS, METADATA_HOSTS, ip_is_private,
                                           literal_ip)
 
 ALLOWLIST_ENV = "CLERC_BROWSER_ALLOWLIST"
+NAV_AUDIT_FILE = "navigation.jsonl"  # next to the file-write audit (files.py)
 # method -> the only ``params`` keys it accepts. Keys that carry script (``scriptToEvaluateOnLoad``), an
 # arbitrary Referer (``referrer``), another context or window (``browserContextId``, ``newWindow``,
 # ``frameId``), a Runtime object (``objectId``) or editing commands are deliberately absent.
@@ -123,6 +125,51 @@ def _page_url(args: dict) -> str:
     return str(page.get("url") or "")
 
 
+def nav_audit_path():
+    return files._audit_path().parent / NAV_AUDIT_FILE
+
+
+def _audit_navigation(method: str, url: str, sessions: list[str], tainted: bool, decision: str, reason: str) -> str | None:
+    """Append one line for a navigation decision; a message for the model when the line cannot be written.
+
+    Scheme, host and path only: a query or fragment can carry exfiltrated data and is never recorded.
+    """
+    parsed = urlparse(url)
+    try:
+        host = (parsed.hostname or "")[:255]
+    except ValueError:
+        host = ""
+    record = {"ts": time.time(), "tool": "browser_cdp", "method": method, "session": sessions[0] if sessions else None,
+              "scheme": parsed.scheme[:16], "host": host, "path": parsed.path[:200], "tainted": tainted,
+              "decision": decision, "reason": reason}
+    try:
+        files.append_jsonl(nav_audit_path(), record)
+    except OSError as exc:
+        return f"Blocked: the navigation audit line could not be written ({exc.strerror or exc}); no navigation without it."
+    return None
+
+
+def _navigate(method: str, url: str, tainted: bool, sessions: list[str]) -> str | None:
+    def log(decision: str, reason: str) -> str | None:
+        return _audit_navigation(method, url, sessions, tainted, decision, reason)
+
+    if method == "Target.createTarget" and url.lower() == "about:blank":
+        return log("allowed", "blank")
+    if why := private_target(url):
+        return log("denied", "invalid_url" if why.startswith(("only http", "the URL")) else "private") or f"Blocked: {why}."
+    host = (urlparse(url).hostname or "").lower()
+    if not tainted:
+        return log("allowed", "untainted")
+    if host_allowlisted(host):
+        return log("allowed", "allowlisted")
+    if not _owner_can_answer():
+        return log("denied", "off_allowlist_no_approval_channel") or _ask_owner(host)
+    if failure := log("approval_requested", "off_allowlist"):
+        return failure
+    refusal = _ask_owner(host)
+    return log("denied", "owner_refused") or refusal if refusal else log("allowed", "owner_approved")
+
+
 def check(args: dict, kwargs: dict) -> str | None:
     """A refusal message for a ``browser_cdp`` call, or ``None`` to let it run."""
     method = args.get("method")
@@ -142,14 +189,7 @@ def check(args: dict, kwargs: dict) -> str | None:
     params = args.get("params") if isinstance(args.get("params"), dict) else {}
     tainted = taint.is_tainted(taint.session_ids(kwargs))
     if method in _NAVIGATION_METHODS:
-        url = str(params.get("url") or "")
-        if method == "Target.createTarget" and url.lower() == "about:blank":
-            return None
-        if why := private_target(url):
-            return f"Blocked: {why}."
-        host = (urlparse(url).hostname or "").lower()
-        if tainted and not host_allowlisted(host):
-            return _ask_owner(host)
+        return _navigate(method, str(params.get("url") or ""), tainted, taint.session_ids(kwargs))
     elif tainted and method.startswith("Input."):
         page = _page_url(args)
         if page and page != "about:blank" and not host_allowlisted((urlparse(page).hostname or "").lower()):

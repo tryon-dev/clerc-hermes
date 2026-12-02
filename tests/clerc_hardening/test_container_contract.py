@@ -89,3 +89,11 @@ def test_the_filtering_proxy_is_its_own_unprivileged_loopback_service():
     dockerfile = (REPO / "Dockerfile.clerc").read_text()
     assert "useradd -r -l -u 10002" in dockerfile and "nologin egress" in dockerfile
     assert "contents.d/clerc-egress-proxy" in dockerfile and "clerc-egress-proxy/run" in dockerfile
+
+
+def test_the_proxy_audits_into_a_directory_only_it_can_write():
+    run = (REPO / "docker/clerc/s6-rc.d/clerc-egress-proxy/run").read_text()
+    assert "--audit /opt/data/clerc-egress-audit/refusals.jsonl" in run
+    script = (REPO / "docker/clerc/cont-init.d/006-clerc-egress-audit").read_text()
+    assert "chown egress:egress" in script and "0750" in script
+    assert "006-clerc-egress-audit" in (REPO / "Dockerfile.clerc").read_text()

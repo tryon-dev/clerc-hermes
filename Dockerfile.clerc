@@ -28,6 +28,8 @@ RUN mkdir -p /workspace/documents /workspace/clerc && chown hermes:hermes /works
 # Config and persona are copied from /opt/clerc (mounted :ro) into HERMES_HOME before Hermes' own setup runs.
 COPY --chmod=0755 docker/clerc/cont-init.d/005-clerc-config /etc/cont-init.d/005-clerc-config
 
+COPY --chmod=0755 docker/clerc/cont-init.d/006-clerc-egress-audit /etc/cont-init.d/006-clerc-egress-audit
+
 COPY docker/clerc/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 RUN chmod +x /etc/s6-overlay/s6-rc.d/clerc-chromium/run /etc/s6-overlay/s6-rc.d/clerc-egress-proxy/run && \
     touch /etc/s6-overlay/s6-rc.d/user/contents.d/clerc-chromium /etc/s6-overlay/s6-rc.d/user/contents.d/clerc-egress-proxy
