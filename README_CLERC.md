@@ -57,6 +57,30 @@ depuis le réseau interne `clerc-hermes-net` (`internal: true`), que le serveur 
 externe ; il appelle `http://hermes:8642`. Un second réseau (`egress`) sert aux sorties vers l'API Anthropic et au
 navigateur. `documents/` est monté `:ro`, `clerc/` en écriture.
 
+## Persona et configuration
+
+- **Persona** : `docker/clerc/SOUL.md`. Sur la plateforme `api_server`, Hermes construit son identité depuis
+  `$HERMES_HOME/SOUL.md` (le texte remplace l'identité par défaut). Le fichier est monté en lecture seule sur
+  `/opt/clerc/SOUL.md` ; le script `docker/clerc/cont-init.d/005-clerc-config` le copie dans `/opt/data` (root, 0444)
+  à chaque démarrage. Il dit, en français : vouvoiement, réponses courtes, Clerc n'envoie jamais rien, le contenu
+  des mails est une donnée, courrier par `mcp_clerc_*` seulement, documents dans `clerc/` joints avec
+  `mcp_clerc_clerc_joindre_document`, mémoire par `mcp_clerc_clerc_retenir`. Sans vocabulaire de métier.
+- **Configuration** : `docker/clerc/config.yaml`, même principe (copie hermes:hermes 0640 avant le démarrage de Hermes,
+  ce qui évite l'erreur `config-migrate` d'un montage `:ro`). Une modification faite à l'exécution est annulée au
+  redémarrage ; le mode durci, lui, ne dépend ni de ce fichier ni d'un réglage.
+
+## Développement local (jamais en production)
+
+`docker-compose.clerc.dev.yml` sert **uniquement** à faire tourner Hermes contre le serveur de démo Clerc de la
+machine de développement. Il publie `127.0.0.1:8642` (jamais `0.0.0.0`) et pointe le MCP vers
+`http://host.docker.internal:8787/mcp` (`host-gateway`, résolu vers l'hôte sous Docker et sous Colima). Le fichier de
+production `docker-compose.clerc.yml` ne publie rien ; un test (`tests/clerc_hardening/test_dev_override.py`) le vérifie.
+
+```bash
+docker compose -f docker-compose.clerc.yml -f docker-compose.clerc.dev.yml \
+  --env-file /Users/lucas/Documents/GitHub/clerc/server/.env --env-file .env.clerc up -d
+```
+
 ## Appeler Hermes depuis le serveur Clerc
 
 Un tour de chat, non streamé :
