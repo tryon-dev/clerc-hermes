@@ -1,0 +1,7 @@
+#!/bin/sh
+# shellcheck shell=sh
+# Clerc: the filtering proxy every Chromium request goes through (HRM-05). Loopback only, empty environment,
+# its own unprivileged user (not the browser's, so a renderer escape cannot signal or replace it). The script
+# is stdlib-only and read-only code under /opt/hermes; -I keeps the working directory and PYTHONPATH out of it.
+exec env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+    /command/s6-setuidgid egress /usr/local/bin/python3 -I /opt/hermes/clerc_hardening/egress_proxy.py --port 3128

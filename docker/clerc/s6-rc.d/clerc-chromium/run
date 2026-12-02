@@ -6,6 +6,9 @@
 # environment (env -i) as its own unprivileged user, so a renderer escape finds neither the API keys nor the
 # files of the hermes user. The sandbox flag is off because an unprivileged container cannot create user
 # namespaces by default; the container itself (no ports, cap_drop, read-only code) is the boundary.
+# Every request goes through the filtering proxy (clerc-egress-proxy, HRM-05), loopback included
+# (<-loopback> removes the implicit bypass); with a fixed proxy and no direct fallback, so a
+# stopped proxy means no network, not an unfiltered one. WebRTC may not send UDP around the proxy.
 profile=/tmp/clerc-chromium
 rm -rf "$profile"
 mkdir -p "$profile/home" "$profile/profile"
@@ -16,5 +19,7 @@ exec env -i HOME="$profile/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 
     --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
     --user-data-dir="$profile/profile" --incognito --no-first-run --no-default-browser-check \
     --password-store=basic --disable-sync --disable-extensions --disable-background-networking \
+    --proxy-server=http://127.0.0.1:3128 '--proxy-bypass-list=<-loopback>' \
+    --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
     --disable-features=PasswordManagerOnboarding,AutofillServerCommunication,Translate \
     about:blank

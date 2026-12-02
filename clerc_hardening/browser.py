@@ -16,6 +16,8 @@ import socket
 from urllib.parse import urlparse
 
 from clerc_hardening import taint
+from clerc_hardening.egress_proxy import (INTERNAL_SUFFIXES, LOOPBACK_HOSTS, METADATA_HOSTS, ip_is_private,
+                                          literal_ip)
 
 ALLOWLIST_ENV = "CLERC_BROWSER_ALLOWLIST"
 # method -> the only ``params`` keys it accepts. Keys that carry script (``scriptToEvaluateOnLoad``), an
@@ -49,10 +51,6 @@ PARAM_KEYS: dict[str, frozenset[str]] = {m: frozenset(k) for m, k in {
 }.items()}
 ALLOWED_METHODS = frozenset(PARAM_KEYS)
 _NAVIGATION_METHODS = ("Page.navigate", "Target.createTarget")
-_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_PRIVATE_SUFFIXES = (".localhost", ".local", ".lan", ".internal", ".home.arpa", ".intranet")
-_METADATA_HOSTS = {"metadata.google.internal", "metadata", "instance-data"}
-_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 
 def allowlist() -> list[str]:
@@ -62,24 +60,6 @@ def allowlist() -> list[str]:
 def host_allowlisted(host: str) -> bool:
     host = host.lower().rstrip(".")
     return any(host == d or host.endswith("." + d) for d in allowlist())
-
-
-def _ip_is_private(ip: ipaddress._BaseAddress) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
-            or ip.is_unspecified or (isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT))
-
-
-def _literal_ip(host: str):
-    try:
-        return ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    try:  # decimal, hex and octal IPv4 spellings that browsers accept
-        return ipaddress.IPv4Address(socket.inet_aton(host))
-    except (OSError, ValueError):
-        return None
 
 
 def private_target(url: str) -> str | None:
@@ -92,16 +72,16 @@ def private_target(url: str) -> str | None:
     host = (parsed.hostname or "").lower().rstrip(".")
     if not host:
         return "the URL has no host"
-    ip = _literal_ip(host)
+    ip = literal_ip(host)
     if ip is not None:
-        return f"{host} is a private, loopback or link-local address" if _ip_is_private(ip) else None
-    if host in _LOOPBACK_HOSTS or host in _METADATA_HOSTS or host.endswith(_PRIVATE_SUFFIXES) or "." not in host:
+        return f"{host} is a private, loopback or link-local address" if ip_is_private(ip) else None
+    if host in LOOPBACK_HOSTS or host in METADATA_HOSTS or host.endswith(INTERNAL_SUFFIXES) or "." not in host:
         return f"{host} is an internal host name"
     try:
         resolved = {info[4][0] for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)}
     except OSError:
         return None
-    private = sorted(a for a in resolved if _ip_is_private(ipaddress.ip_address(a.split("%")[0])))
+    private = sorted(a for a in resolved if ip_is_private(ipaddress.ip_address(a.split("%")[0])))
     return f"{host} resolves to a private address ({private[0]})" if private else None
 
 
@@ -109,7 +89,7 @@ def _endpoint_refusal() -> str | None:
     from browser.session_cdp import get_cdp_override_raw
     raw = get_cdp_override_raw()
     host = (urlparse(raw).hostname or "") if raw else ""
-    if raw and host not in _LOOPBACK_HOSTS:
+    if raw and host not in LOOPBACK_HOSTS:
         return "The browser must be the container's own Chromium on loopback."
     return None
 

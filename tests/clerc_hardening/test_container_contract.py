@@ -4,6 +4,8 @@ from pathlib import Path
 
 import hermes_yaml
 
+from clerc_hardening import egress_proxy
+
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE = hermes_yaml.safe_load((REPO / "docker-compose.clerc.yml").read_text())
 SERVICE = COMPOSE["services"]["hermes"]
@@ -65,3 +67,25 @@ def test_chromium_starts_with_an_empty_environment_under_its_own_user():
     assert "env -i" in run and "s6-setuidgid chromium" in run
     assert not any(name in run for name in ("ANTHROPIC", "API_SERVER", "CLERC_MCP", "HERMES_"))
     assert "useradd" in (REPO / "Dockerfile.clerc").read_text() and "chromium" in (REPO / "Dockerfile.clerc").read_text()
+
+
+def test_chromium_sends_every_request_through_the_filtering_proxy_loopback_included():
+    run = (REPO / "docker/clerc/s6-rc.d/clerc-chromium/run").read_text()
+    assert "--proxy-server=http://127.0.0.1:3128" in run
+    assert "--proxy-bypass-list=<-loopback>" in run  # without it Chromium reaches loopback directly
+    assert "direct://" not in run  # no fallback around the proxy
+    assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" in run
+    assert (REPO / "docker/clerc/s6-rc.d/clerc-chromium/dependencies.d/clerc-egress-proxy").exists()
+
+
+def test_the_filtering_proxy_is_its_own_unprivileged_loopback_service():
+    service = REPO / "docker/clerc/s6-rc.d/clerc-egress-proxy"
+    run = (service / "run").read_text()
+    assert (service / "type").read_text().strip() == "longrun" and (service / "dependencies.d/base").exists()
+    assert "env -i" in run and "with-contenv" not in run
+    assert "s6-setuidgid egress" in run and "s6-setuidgid chromium" not in run  # not the browser's user
+    assert "--port 3128" in run and "egress_proxy.py" in run
+    assert egress_proxy.LISTEN_HOST == "127.0.0.1"
+    dockerfile = (REPO / "Dockerfile.clerc").read_text()
+    assert "useradd -r -l -u 10002" in dockerfile and "nologin egress" in dockerfile
+    assert "contents.d/clerc-egress-proxy" in dockerfile and "clerc-egress-proxy/run" in dockerfile
