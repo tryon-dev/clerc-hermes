@@ -45,6 +45,15 @@ def rebind(token: str | None) -> None:
     _run.set(token)
 
 
+def push(token: str | None):
+    """``rebind`` that returns the handle ``pop`` needs, for a scope that is not a ``with`` block."""
+    return _run.set(token)
+
+
+def pop(handle) -> None:
+    _run.reset(handle)
+
+
 @contextmanager
 def bound(token: str | None) -> Iterator[None]:
     reset = _run.set(token)

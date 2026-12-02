@@ -1,5 +1,6 @@
 """Trusted messaging admission and the existing TurnRunner invocation boundary."""
 import asyncio
+from clerc_hardening import run_binding as clerc_run_binding
 import logging
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
@@ -356,6 +357,7 @@ async def execute_admission(authority, ref, row):
     from gateway.session_operator import is_viewer_input
     viewer_token = viewer_turn.set(live if is_viewer_input(row) else None)
     api_token = api_execution.set(None)
+    clerc_run_handle = clerc_run_binding.push(None)
     captured = {}
     result_token = execution_result.set(captured)
     token = executing_admission.set(True)
@@ -368,6 +370,7 @@ async def execute_admission(authority, ref, row):
                 # Committed media resolves under the owning profile's home, like admission did.
                 prepared = prepare_api_execution(authority, ref, row['payload'])
                 api_execution.set(prepared)
+                clerc_run_binding.rebind(prepared.get('clerc_run'))
                 if isinstance(event.text, list):
                     # The durable transcript keeps the committed media references (the same
                     # ``[Image attached ...]`` hints native transports persist), not only the caption.
@@ -418,6 +421,7 @@ async def execute_admission(authority, ref, row):
         executing_admission.reset(token)
         execution_result.reset(result_token)
         api_execution.reset(api_token)
+        clerc_run_binding.pop(clerc_run_handle)
         admission_author.reset(author_token)
         viewer_turn.reset(viewer_token)
 

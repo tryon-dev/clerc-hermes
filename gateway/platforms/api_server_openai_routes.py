@@ -9,6 +9,7 @@ module (top-level import = cycle), and lazy lookup keeps ``patch("...api_server.
 from __future__ import annotations
 
 import asyncio
+from clerc_hardening import run_binding as clerc_run
 import copy
 import json
 import logging
@@ -959,6 +960,11 @@ class OpenAICompatRoutesMixin:
             # there — the wake would hard-fail or land in history that client never reloads.
             session_history_delivery=("1" if provided_session_id else ""))
         run_kwargs.update(self._authority_chat_kwargs(request, provided_session_id))
+        if (raw_run := request.headers.get(clerc_run.RUN_HEADER)) is not None:
+            if (clerc_run_token := clerc_run.parse(raw_run)) is not None:
+                run_kwargs["clerc_run"] = clerc_run_token
+            else:
+                logger.warning("[api_server] dropped an invalid %s header", clerc_run.RUN_HEADER)
         # This is presentation only. The ordinary API-key/session authorization
         # above still applies; it grants no internal ingress or control authority.
         if provided_session_id and body.get("hermes_notification_category") == "diagnostic":
