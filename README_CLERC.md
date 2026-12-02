@@ -108,6 +108,14 @@ Sans clé : `401 {"error": {"code": "gateway_auth_failed"}}`. `GET /health` ne d
 - **Streaming** : SSE standard `chat.completion.chunk` plus l'évènement `hermes.tool.progress`. Non requis pour le
   courrier ; utile pour afficher la progression dans le chat.
 
+## Lien run / requêtes MCP : `X-Clerc-Run`
+
+Le serveur Clerc envoie `X-Clerc-Run: <jeton>` (1 à 128 caractères `[A-Za-z0-9_-]`, sinon l'en-tête est ignoré) sur chaque
+`POST /v1/chat/completions`. Chaque requête MCP faite pendant ce tour vers le serveur `clerc` porte le même en-tête ;
+hors tour, aucun. Le jeton est lu par l'API, suit l'admission persistée jusqu'au tour exécuté, puis un hook de requête
+httpx le pose sur chaque requête (par requête, jamais par connexion, jamais vers une autre origine). Voir
+`clerc_hardening/run_binding.py`. Seule la route `chat/completions` le lit.
+
 ## Enregistrer le serveur MCP `clerc`
 
 Rien dans `config.yaml` : variables d'environnement du conteneur (`.env.clerc`).
@@ -140,5 +148,11 @@ changelog de l'amont pour tout nouvel outil ou nouveau chemin d'exécution, puis
 - `browser_cdp` autorise la saisie et les clics : un clic sur un lien d'une page de la liste blanche peut mener
   hors de la liste. La vraie barrière contre l'exfiltration est le réseau (proxy de sortie, non fourni).
 - La résolution DNS est vérifiée avant la navigation, pas pendant (rebinding possible entre les deux).
+- **Ouvert (HRM-05)** : les redirections du navigateur ne sont pas filtrées (seule la première URL l'est, la résolution
+  DNS est unique) : un 302 d'un site public vers une adresse privée est suivi par Chromium. Correctif prévu : un proxy
+  filtrant dans le conteneur (`--proxy-server`, refus des adresses privées après résolution, liste blanche partagée avec
+  les accords du dirigeant) et un navigateur hors du réseau `clerc-hermes-net`. Non fait : l'accord du dirigeant vit dans
+  le processus Hermes et devrait être partagé avec le proxy, ce qui demande une validation dans le conteneur qui n'a pas
+  été faite.
 - Chromium tourne avec `--no-sandbox` ; le conteneur (sans ports, `cap_drop`, `no-new-privileges`) est la barrière.
 - L'API Hermes expose aussi des routes de gestion (sessions, jobs, skills) derrière la même clé.
