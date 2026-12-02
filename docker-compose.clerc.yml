@@ -34,7 +34,8 @@ services:
       CLERC_BROWSER_ALLOWLIST: ${CLERC_BROWSER_ALLOWLIST:-}
     volumes:
       - hermes-data:/opt/data
-      - ./docker/clerc/config.yaml:/opt/data/config.yaml:ro
+      - ./docker/clerc/config.yaml:/opt/clerc/config.yaml:ro
+      - ./docker/clerc/SOUL.md:/opt/clerc/SOUL.md:ro
       - ${CLERC_DOCUMENTS_DIR:?CLERC_DOCUMENTS_DIR is not set (.env.clerc)}:/workspace/documents:ro
       - ${CLERC_OUTPUT_DIR:?CLERC_OUTPUT_DIR is not set (.env.clerc)}:/workspace/clerc
     networks:

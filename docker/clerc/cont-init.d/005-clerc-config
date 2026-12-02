@@ -1,0 +1,18 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# Clerc: installs the read-only sources (/opt/clerc, mounted :ro by compose) into HERMES_HOME at every start.
+# Runs before 01-hermes-setup, so the config migration finds a writable file instead of a :ro mount.
+# A change made to these files at runtime is undone at the next start; hardened mode itself does not depend on them.
+set -eu
+home="${HERMES_HOME:-/opt/data}"
+mkdir -p "$home"
+if [ -f /opt/clerc/config.yaml ]; then
+    cp /opt/clerc/config.yaml "$home/config.yaml"
+    chown hermes:hermes "$home/config.yaml"
+    chmod 0640 "$home/config.yaml"
+fi
+if [ -f /opt/clerc/SOUL.md ]; then
+    cp /opt/clerc/SOUL.md "$home/SOUL.md"
+    chown root:root "$home/SOUL.md"
+    chmod 0444 "$home/SOUL.md"
+fi

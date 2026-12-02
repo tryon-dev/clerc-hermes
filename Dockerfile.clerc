@@ -19,6 +19,9 @@ RUN touch /opt/hermes/clerc_hardening/HARDENED && chmod 0444 /opt/hermes/clerc_h
 # documents/ is mounted read-only by compose; clerc/ is the only writable place.
 RUN mkdir -p /workspace/documents /workspace/clerc && chown hermes:hermes /workspace/clerc
 
+# Config and persona are copied from /opt/clerc (mounted :ro) into HERMES_HOME before Hermes' own setup runs.
+COPY --chmod=0755 docker/clerc/cont-init.d/005-clerc-config /etc/cont-init.d/005-clerc-config
+
 COPY docker/clerc/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 RUN chmod +x /etc/s6-overlay/s6-rc.d/clerc-chromium/run && \
     touch /etc/s6-overlay/s6-rc.d/user/contents.d/clerc-chromium

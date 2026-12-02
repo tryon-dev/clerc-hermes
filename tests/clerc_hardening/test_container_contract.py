@@ -36,6 +36,16 @@ def test_the_container_drops_privileges():
     assert SERVICE["cap_drop"] == ["ALL"] and "no-new-privileges:true" in SERVICE["security_opt"]
 
 
+def test_config_and_persona_are_mounted_read_only_outside_hermes_home_and_copied_at_start():
+    mounts = SERVICE["volumes"]
+    assert "./docker/clerc/config.yaml:/opt/clerc/config.yaml:ro" in mounts
+    assert "./docker/clerc/SOUL.md:/opt/clerc/SOUL.md:ro" in mounts
+    assert not any(m.endswith(":/opt/data/config.yaml:ro") for m in mounts)
+    script = (REPO / "docker/clerc/cont-init.d/005-clerc-config").read_text()
+    assert 'cp /opt/clerc/config.yaml "$home/config.yaml"' in script and "0444" in script
+    assert "005-clerc-config" in (REPO / "Dockerfile.clerc").read_text()
+
+
 def test_the_image_layer_bakes_hardened_mode_and_loopback_chromium():
     dockerfile = (REPO / "Dockerfile.clerc").read_text()
     assert "CLERC_HARDENED=1" in dockerfile and "clerc_hardening/HARDENED" in dockerfile
