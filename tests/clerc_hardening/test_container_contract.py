@@ -57,3 +57,11 @@ def test_the_image_layer_bakes_hardened_mode_and_loopback_chromium():
 def test_chromium_keeps_its_popup_blocker():
     run = (REPO / "docker/clerc/s6-rc.d/clerc-chromium/run").read_text()
     assert "popup-blocking" not in run  # the flag tests presence, not value: even =false turns the blocker off
+
+
+def test_chromium_starts_with_an_empty_environment_under_its_own_user():
+    run = (REPO / "docker/clerc/s6-rc.d/clerc-chromium/run").read_text()
+    assert "with-contenv" not in run  # with-contenv would hand it the three secrets of the container
+    assert "env -i" in run and "s6-setuidgid chromium" in run
+    assert not any(name in run for name in ("ANTHROPIC", "API_SERVER", "CLERC_MCP", "HERMES_"))
+    assert "useradd" in (REPO / "Dockerfile.clerc").read_text() and "chromium" in (REPO / "Dockerfile.clerc").read_text()

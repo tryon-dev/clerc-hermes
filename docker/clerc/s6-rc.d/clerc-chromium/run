@@ -1,16 +1,20 @@
-#!/command/with-contenv sh
+#!/bin/sh
 # shellcheck shell=sh
-# Clerc: the only browser the agent can reach. Headless Chromium for browser_cdp, on loopback only,
-# with a throwaway incognito profile on tmpfs (no cookies, passwords or history survive a restart).
-# The sandbox flag is off because an unprivileged container cannot create user namespaces by default;
-# the container itself (no ports, cap_drop, read-only code) is the boundary.
-export HOME=/opt/data
-profile=/tmp/clerc-chromium-profile
+# Clerc: the only browser the agent can reach. Headless Chromium for browser_cdp, on loopback only, with a
+# throwaway incognito profile on tmpfs (no cookies, passwords or history survive a restart).
+# No environment wrapper: it would hand the page's renderer the container's secrets. It starts with an EMPTY
+# environment (env -i) as its own unprivileged user, so a renderer escape finds neither the API keys nor the
+# files of the hermes user. The sandbox flag is off because an unprivileged container cannot create user
+# namespaces by default; the container itself (no ports, cap_drop, read-only code) is the boundary.
+profile=/tmp/clerc-chromium
 rm -rf "$profile"
-exec s6-setuidgid hermes "$(cat /etc/hermes/chromium-executable-path)" \
+mkdir -p "$profile/home" "$profile/profile"
+chown -R chromium:chromium "$profile"
+exec env -i HOME="$profile/home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
+    /command/s6-setuidgid chromium "$(cat /etc/hermes/chromium-executable-path)" \
     --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
     --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
-    --user-data-dir="$profile" --incognito --no-first-run --no-default-browser-check \
+    --user-data-dir="$profile/profile" --incognito --no-first-run --no-default-browser-check \
     --password-store=basic --disable-sync --disable-extensions --disable-background-networking \
     --disable-features=PasswordManagerOnboarding,AutofillServerCommunication,Translate \
     about:blank
